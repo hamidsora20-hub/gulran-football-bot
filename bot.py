@@ -1,11 +1,12 @@
-
 import os
-import re
 import json
+import re
 import html
 import hashlib
 import urllib.request
+import urllib.error
 import xml.etree.ElementTree as ET
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -14,250 +15,236 @@ CHANNEL = "@FootballGolran"
 TZ = ZoneInfo("Asia/Kabul")
 
 STATE_FILE = "published.json"
-MAX_NEWS = 8
 
-# فیدهای تأییدشده
 SOURCES = [
     {
         "name": "باختر",
-        "url": "https://www.bakhtarnews.af/dr/rss/category/sport-fa",
-        "filter": True
+        "url": "https://www.bakhtarnews.af/dr/rss/category/sport-fa"
     },
     {
         "name": "سرپوش فوتبال",
-        "url": "https://www.sarpoosh.com/rss/football.xml",
-        "filter": False
+        "url": "https://www.sarpoosh.com/rss/football.xml"
     },
     {
         "name": "سرپوش فوتسال",
-        "url": "https://www.sarpoosh.com/rss/futsal.xml",
-        "filter": False
+        "url": "https://www.sarpoosh.com/rss/futsal.xml"
     }
 ]
 
-KEYWORDS = [
-    "فوتبال", "فوتسال", "لیگ فوتبال", "تیم ملی فوتبال",
-    "بازیکن فوتبال", "مربی فوتبال", "جام فوتبال",
-    "باشگاه فوتبال", "دروازه بان", "مهاجم",
+FOOTBALL_WORDS = [
+    "فوتبال", "فوتسالی", "فوتسال", "لیگ قهرمانان",
+    "جام جهانی", "لیگ برتر", "بازیکن", "مربی",
+    "تیم ملی", "گل", "دروازه بان", "باشگاه",
     "football", "futsal", "soccer"
 ]
 
-EXCLUDE = [
-    "کریکت", "کرکت", "والیبال", "بسکتبال",
-    "تکواندو", "کشتی", "بوکس", "شنا",
-    "وزنه برداری", "بدنسازی", "اسکی",
-    "cricket", "volleyball", "basketball"
+EXCLUDE_WORDS = [
+    "والیبال", "بسکتبال", "کریکت", "کشتی",
+    "بوکس", "تکواندو", "تنیس"
 ]
 
 
-def load_published():
+def load_state():
+    if not os.path.exists(STATE_FILE):
+        return {"published": [], "last_slot": ""}
+
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
-            return set(json.load(f))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return set()
+            data = json.load(f)
+
+        if isinstance(data, list):
+            return {"published": data, "last_slot": ""}
+
+        if isinstance(data, dict):
+            data.setdefault("published", [])
+            data.setdefault("last_slot", "")
+            return data
+
+    except Exception:
+        pass
+
+    return {"published": [], "last_slot": ""}
 
 
-def save_published(items):
+def save_state(state):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(
-            list(items)[-3000:],
-            f,
-            ensure_ascii=False,
-            indent=2
-        )
+        json.dump(state, f, ensure_ascii=False, indent=2)
 
 
 def clean_text(value):
-    value = html.unescape(value or "")
-    value = re.sub(r"<[^>]*>", " ", value)
-    value = re.sub(r"\s+", " ", value)
-    return value.strip()
+    value = re.sub(r"<[^>]+>", " ", value or "")
+    value = html.unescape(value)
+    return re.sub(r"\s+", " ", value).strip()
 
 
-def tag_name(tag):
-    return tag.split("}")[-1].lower()
-
-
-def child_text(element, names):
+def get_tag(element, name):
     for child in element:
-        if tag_name(child.tag) in names:
-            return "".join(child.itertext()).strip()
+        if child.tag.split("}")[-1].lower() == name.lower():
+            return child.text or ""
     return ""
 
 
 def get_link(element):
     for child in element:
-        if tag_name(child.tag) == "link":
+        if child.tag.split("}")[-1].lower() == "link":
             href = child.attrib.get("href")
             if href:
                 return href
-            if child.text:
-                return child.text.strip()
+            return child.text or ""
     return ""
 
 
-def fetch_news(url):
+def is_football(title, description):
+    text = (title + " " + description).lower()
+
+    if any(word in text for word in EXCLUDE_WORDS):
+        return False
+
+    return any(word in text for word in FOOTBALL_WORDS)
+
+
+def make_id(title, link):
+    value = (title.strip().lower() + "|" + link.strip()).encode("utf-8")
+    return hashlib.sha256(value).hexdigest()
+
+
+def read_feed(source):
     request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 FootballGolran"}
+        source["url"],
+        headers={"User-Agent": "Mozilla/5.0 GulranFootballBot"}
     )
 
-    with urllib.request.urlopen(request, timeout=25) as response:
-        data = response.read()
+    with urllib.request.urlopen(request, timeout=20) as response:
+        content = response.read()
 
-    root = ET.fromstring(data)
+    root = ET.fromstring(content)
     articles = []
 
-    for item in root.iter():
-        if tag_name(item.tag) not in ("item", "entry"):
+    for element in root.iter():
+        tag = element.tag.split("}")[-1].lower()
+
+        if tag not in ("item", "entry"):
             continue
 
-        title = clean_text(child_text(item, {"title"}))
+        title = clean_text(get_tag(element, "title"))
+        link = get_link(element)
         description = clean_text(
-            child_text(
-                item,
-                {"description", "summary", "encoded", "content"}
-            )
+            get_tag(element, "description")
+            or get_tag(element, "summary")
+            or get_tag(element, "content")
         )
-        link = get_link(item)
 
-        if title and link.startswith("http"):
-            articles.append({
-                "title": title,
-                "description": description,
-                "link": link
-            })
+        if not title or not link:
+            continue
+
+        if not is_football(title, description):
+            continue
+
+        articles.append({
+            "title": title,
+            "link": link,
+            "description": description,
+            "source": source["name"]
+        })
 
     return articles
 
 
-def is_football(article):
-    text = (
-        article["title"] + " " + article["description"]
-    ).lower()
-
-    if any(word in text for word in EXCLUDE):
-        return False
-
-    return any(word in text for word in KEYWORDS)
-
-
-def news_id(title):
-    # یک شناسهٔ مشترک برای تشخیص خبر تکراری در تمام منابع
-    normalized = title.lower()
-    normalized = re.sub(r"[^\w\s]", "", normalized)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-
-    return hashlib.sha256(
-        normalized.encode("utf-8")
-    ).hexdigest()
-
-
-def send_message(article, source, now):
-    title = html.escape(article["title"][:250])
-    description = html.escape(article["description"][:350])
-
-    source_link = html.escape(
-        article["link"],
-        quote=True
-    )
+def send_message(article):
+    title = html.escape(article["title"])
+    source = html.escape(article["source"])
+    link = html.escape(article["link"], quote=True)
 
     message = (
-        "⚽ <b>فوتبال گلران 🇦🇫</b>\n\n"
-        f"📰 <b>{title}</b>\n\n"
+        f"⚽ <b>{title}</b>\n\n"
+        f"📰 منبع: <a href=\"{link}\">{source}</a>\n\n"
+        f"📢 فوتبال گلران"
     )
 
-    if description:
-        message += description + "\n\n"
-
-    message += (
-        f'🔗 منبع: <a href="{source_link}">{source}</a>\n\n'
-        f"📅 {now:%Y-%m-%d}\n"
-        f"🕒 ساعت افغانستان: {now:%H:%M}\n\n"
-        "#فوتبال #فوتسال"
-    )
-
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-
-    payload = {
+    data = json.dumps({
         "chat_id": CHANNEL,
         "text": message,
         "parse_mode": "HTML",
         "disable_web_page_preview": True
-    }
-
-    data = json.dumps(payload).encode("utf-8")
+    }).encode("utf-8")
 
     request = urllib.request.Request(
-        url,
+        f"https://api.telegram.org/bot{TOKEN}/sendMessage",
         data=data,
         headers={"Content-Type": "application/json"}
     )
 
     with urllib.request.urlopen(request, timeout=30) as response:
-        result = json.loads(response.read())
+        result = json.loads(response.read().decode("utf-8"))
 
     if not result.get("ok"):
-        raise RuntimeError(str(result))
+        raise Exception("Telegram ارسال پیام را تأیید نکرد.")
+
+    print("خبر با موفقیت منتشر شد:", article["title"])
 
 
 def main():
     now = datetime.now(TZ)
-    published = load_published()
 
-    sent = 0
-    found = 0
+    # بازه انتشار: 07:00 تا قبل از 03:00 بامداد
+    elapsed = now.hour * 60 + now.minute - 420
 
-    print("شروع ربات فوتبال گلران")
+    if elapsed < 0:
+        print("هنوز ساعت انتشار شروع نشده است.")
+        return
+
+    if elapsed >= 1200:
+        print("زمان انتشار امروز تمام شده است.")
+        return
+
+    # هر 25 دقیقه یک نوبت
+    slot_number = elapsed // 25
+    minute_in_slot = elapsed % 25
+
+    if slot_number >= 48 or minute_in_slot >= 5:
+        print("فعلاً نوبت انتشار نیست.")
+        return
+
+    slot_id = now.strftime("%Y-%m-%d") + "-" + str(slot_number)
+
+    state = load_state()
+
+    if state.get("last_slot") == slot_id:
+        print("این نوبت قبلاً اجرا شده است.")
+        return
+
+    published = set(state.get("published", []))
+    candidates = []
 
     for source in SOURCES:
-        if sent >= MAX_NEWS:
-            break
-
-        print("بررسی:", source["name"])
-
         try:
-            articles = fetch_news(source["url"])
-            print("خبرهای دریافتی:", len(articles))
-
+            articles = read_feed(source)
+            print(source["name"], "خبرهای پیدا شده:", len(articles))
+            candidates.extend(articles)
         except Exception as error:
-            print("خطای منبع:", source["name"], str(error))
+            print("خطا در منبع", source["name"], ":", error)
+
+    for article in candidates:
+        article_id = make_id(article["title"], article["link"])
+
+        if article_id in published:
             continue
 
-        for article in articles:
-            if sent >= MAX_NEWS:
-                break
+        try:
+            send_message(article)
 
-            if source["filter"] and not is_football(article):
-                continue
+            state["published"].append(article_id)
+            state["published"] = state["published"][-5000:]
+            state["last_slot"] = slot_id
+            save_state(state)
 
-            if not source["filter"] and not is_football(article):
-                continue
+            return
 
-            found += 1
-            identifier = news_id(article["title"])
+        except Exception as error:
+            print("خطا در ارسال خبر:", error)
+            raise
 
-            if identifier in published:
-                print("خبر تکراری:", article["title"])
-                continue
-
-            try:
-                send_message(article, source["name"], now)
-
-                published.add(identifier)
-                save_published(published)
-
-                sent += 1
-                print("منتشر شد:", article["title"])
-
-            except Exception as error:
-                print("خطای ارسال:", str(error))
-
-    print("---------------------")
-    print("خبرهای فوتبالی:", found)
-    print("خبرهای منتشرشده:", sent)
-    print("پایان اجرا")
+    print("خبر تازه و تکرارنشده پیدا نشد.")
 
 
 if __name__ == "__main__":
