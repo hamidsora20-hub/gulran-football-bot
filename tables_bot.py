@@ -36,8 +36,11 @@ TEXT_COLOR = (245, 248, 252)
 MUTED_COLOR = (180, 198, 211)
 
 # نام فایل فونت در runner اوبونتو
-FONT_REGULAR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+# Noto Naskh Arabic از فارسی و حروف ویژهٔ دری پشتیبانی بهتری دارد.
+FONT_REGULAR = "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"
+FONT_BOLD = "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf"
+FONT_FALLBACK_REGULAR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_FALLBACK_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
 # =========================================================
@@ -605,23 +608,34 @@ def get_players(slug, stat):
 # =========================================================
 
 def rtl(value):
+    """آماده‌سازی متن فارسی برای رسم با Pillow؛ direction دوباره تنظیم نمی‌شود."""
     value = str(value)
+
+    # متن کاملاً لاتین را دست‌نخورده نگه می‌داریم تا ترتیب آن برعکس نشود.
+    if not any("\u0600" <= char <= "\u06ff" for char in value):
+        return value
 
     try:
         reshaped = arabic_reshaper.reshape(value)
-        return get_display(reshaped)
-    except Exception:
+        return get_display(reshaped, base_dir="R")
+    except Exception as error:
+        print("خطا در آماده‌سازی متن راست‌به‌چپ:", error)
         return value
 
 
 def load_font(size, bold=False):
-    path = FONT_BOLD if bold else FONT_REGULAR
+    paths = (
+        [FONT_BOLD, FONT_FALLBACK_BOLD]
+        if bold else
+        [FONT_REGULAR, FONT_FALLBACK_REGULAR]
+    )
 
-    if os.path.exists(path):
-        try:
-            return ImageFont.truetype(path, size)
-        except Exception:
-            pass
+    for path in paths:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
 
     return ImageFont.load_default()
 
@@ -839,7 +853,7 @@ def make_image(title, competition, headers, rows):
     draw_center(
         draw,
         (IMAGE_WIDTH // 2, 83),
-        "⚽ فوتبال گلران",
+        "فوتبال گلران",
         title_font
     )
 
@@ -938,8 +952,8 @@ def make_image(title, competition, headers, rows):
     draw_center(
         draw,
         (IMAGE_WIDTH // 2, footer_y),
-        "منبع اطلاعات: SportScore  |  @FootballGolran",
-        load_font(18),
+        "منبع: SportScore  |  @FootballGolran",
+        load_font(22),
         MUTED_COLOR
     )
 
@@ -1084,48 +1098,51 @@ def main():
     print("ربات جدول‌های فوتبال گلران شروع شد.")
 
     state = load_state()
+    competitions = list(COMPETITIONS.items())
+    total = len(competitions)
+    batch_size = 3
 
-    for slug, competition in COMPETITIONS.items():
+    # هر اجرای ساعتی، سه لیگ بعدی را از فهرست انتخاب می‌کند.
+    now_utc = datetime.now(timezone.utc)
+    hour_key = now_utc.strftime("%Y-%m-%d-%H")
+
+    if state.get("last_rotation_hour") == hour_key:
+        print("این ساعت قبلاً اجرا شده؛ برای جلوگیری از پست تکراری توقف می‌کنیم.")
+        return
+
+    try:
+        start_index = int(state.get("rotation_index", 0)) % total
+    except (TypeError, ValueError):
+        start_index = 0
+
+    selected = [
+        competitions[(start_index + offset) % total]
+        for offset in range(min(batch_size, total))
+    ]
+
+    print(
+        f"بسته این ساعت: لیگ‌های {start_index + 1} تا "
+        f"{((start_index + batch_size - 1) % total) + 1} از مجموع {total} لیگ"
+    )
+
+    for slug, competition in selected:
         print("--------------------------------")
-        print("بررسی:", competition)
+        print("انتشار اطلاعات تازه:", competition)
 
         try:
-            matches = get_fixtures(slug)
-
-            print("تعداد مسابقات دریافت‌شده:", len(matches))
-
-            if not matches:
-                print("مسابقه‌ای دریافت نشد:", competition)
-                continue
-
-            weeks = completed_weeks(matches)
-
-            if not weeks:
-                print("هفته تکمیل‌شده‌ای پیدا نشد.")
-                continue
-
-            for week, games in weeks:
-                print(
-                    "هفته تکمیل‌شده:",
-                    week,
-                    "| تعداد مسابقات:",
-                    len(games)
-                )
-
-                publish_week(
-                    slug,
-                    competition,
-                    week,
-                    state
-                )
-
+            # برای هر لیگ، آخرین جدول رده‌بندی، گلزنان و پاس‌گل‌ها ارسال می‌شود.
+            # hour_key باعث می‌شود در اجرای بعدی همان لیگ دوباره قابل انتشار باشد.
+            publish_week(slug, competition, "hour:" + hour_key, state)
         except Exception as error:
             print("خطا در لیگ:", competition, error)
 
+    # چرخش سه‌تایی؛ با ۲۵ لیگ، کل فهرست در حدود ۹ ساعت پوشش داده می‌شود.
+    state["rotation_index"] = (start_index + batch_size) % total
+    state["last_rotation_hour"] = hour_key
     save_state(state)
 
     print("--------------------------------")
-    print("بررسی همه رقابت‌ها پایان یافت.")
+    print("انتشار سه لیگ این ساعت پایان یافت.")
 
 
 if __name__ == "__main__":
