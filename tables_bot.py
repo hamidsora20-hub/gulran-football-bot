@@ -8,8 +8,6 @@ from datetime import date, timedelta, datetime, timezone
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
-import arabic_reshaper
-from bidi.algorithm import get_display
 
 
 # =========================================================
@@ -37,8 +35,8 @@ MUTED_COLOR = (180, 198, 211)
 
 # نام فایل فونت در runner اوبونتو
 # Noto Naskh Arabic از فارسی و حروف ویژهٔ دری پشتیبانی بهتری دارد.
-FONT_REGULAR = "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"
-FONT_BOLD = "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf"
+FONT_REGULAR = "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
+FONT_BOLD = "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"
 FONT_FALLBACK_REGULAR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 FONT_FALLBACK_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
@@ -607,58 +605,48 @@ def get_players(slug, stat):
 # فارسی‌سازی و نوشتار راست‌به‌چپ
 # =========================================================
 
+def has_arabic(value):
+    return any("\u0600" <= char <= "\u06ff" for char in str(value))
+
+
 def rtl(value):
-    """آماده‌سازی متن فارسی برای رسم با Pillow؛ direction دوباره تنظیم نمی‌شود."""
-    value = str(value)
-
-    # متن کاملاً لاتین را دست‌نخورده نگه می‌داریم تا ترتیب آن برعکس نشود.
-    if not any("\u0600" <= char <= "\u06ff" for char in value):
-        return value
-
-    try:
-        reshaped = arabic_reshaper.reshape(value)
-        return get_display(reshaped, base_dir="R")
-    except Exception as error:
-        print("خطا در آماده‌سازی متن راست‌به‌چپ:", error)
-        return value
+    """برگرداندن متن خام؛ شکل‌دهی و ترتیب فارسی را خود Pillow/RAQM انجام می‌دهد."""
+    return str(value)
 
 
-def load_font(size, bold=False):
-    paths = (
-        [FONT_BOLD, FONT_FALLBACK_BOLD]
-        if bold else
-        [FONT_REGULAR, FONT_FALLBACK_REGULAR]
-    )
-
+def load_font(size, bold=False, latin=False):
+    """فونت فارسی و لاتین جدا؛ هر دو با موتور شکل‌دهی RAQM."""
+    if latin:
+        paths = [FONT_FALLBACK_BOLD if bold else FONT_FALLBACK_REGULAR,
+                 FONT_BOLD if bold else FONT_REGULAR]
+    else:
+        paths = [FONT_BOLD if bold else FONT_REGULAR,
+                 FONT_FALLBACK_BOLD if bold else FONT_FALLBACK_REGULAR]
     for path in paths:
         if os.path.exists(path):
             try:
-                return ImageFont.truetype(path, size)
+                return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.RAQM)
             except Exception:
                 pass
-
     return ImageFont.load_default()
 
-
 def draw_center(draw, center, value, font, fill=TEXT_COLOR):
-    """متن را بدون direction اضافی، در مرکز خانه رسم می‌کند."""
-    draw.text(
-        center,
-        rtl(value),
-        font=font,
-        fill=fill,
-        anchor="mm"
-    )
+    """رسم متن با موتور RAQM؛ بدون reshape و bidi دوباره."""
+    value = str(value)
+    kwargs = {"font": font if has_arabic(value) else load_font(font.size, latin=True), "fill": fill, "anchor": "mm"}
+    if has_arabic(value):
+        kwargs["direction"] = "rtl"
+        kwargs["language"] = "fa"
+    draw.text(center, value, **kwargs)
 
 
 def draw_right(draw, xy, value, font, fill=TEXT_COLOR):
-    draw.text(
-        xy,
-        rtl(value),
-        font=font,
-        fill=fill,
-        anchor="ra"
-    )
+    value = str(value)
+    kwargs = {"font": font if has_arabic(value) else load_font(font.size, latin=True), "fill": fill, "anchor": "ra"}
+    if has_arabic(value):
+        kwargs["direction"] = "rtl"
+        kwargs["language"] = "fa"
+    draw.text(xy, value, **kwargs)
 
 
 # =========================================================
@@ -952,7 +940,7 @@ def make_image(title, competition, headers, rows):
     draw_center(
         draw,
         (IMAGE_WIDTH // 2, footer_y),
-        "منبع: SportScore  |  @FootballGolran",
+        "منبع: اسپورت‌اسکور - فوتبال گلران",
         load_font(22),
         MUTED_COLOR
     )
