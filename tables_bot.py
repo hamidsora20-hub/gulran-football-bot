@@ -86,6 +86,7 @@ def save_state(state):
 def text_value(value):
     if value is None:
         return ""
+
     if isinstance(value, dict):
         return str(
             value.get("name")
@@ -93,6 +94,7 @@ def text_value(value):
             or value.get("short_name")
             or ""
         )
+
     return str(value)
 
 
@@ -102,6 +104,7 @@ def first_value(data, keys, default=""):
 
     for key in keys:
         value = data.get(key)
+
         if value is not None and value != "":
             return value
 
@@ -117,12 +120,14 @@ def find_list(data, possible_keys):
 
     for key in possible_keys:
         value = data.get(key)
+
         if isinstance(value, list):
             return value
 
     for value in data.values():
         if isinstance(value, dict):
             result = find_list(value, possible_keys)
+
             if result:
                 return result
 
@@ -202,6 +207,7 @@ def get_matches(data):
 
         if isinstance(value, dict):
             result = get_matches(value)
+
             if result:
                 return result
 
@@ -211,20 +217,34 @@ def get_matches(data):
 def team_name(match, home=True):
     if home:
         keys = (
-            "home", "home_team", "home_name",
-            "home_team_name", "local_team",
-            "host", "خانه", "تیم_خانه",
+            "home",
+            "home_team",
+            "home_name",
+            "home_team_name",
+            "local_team",
+            "host",
+            "خانه",
+            "تیم_خانه",
             "میزبان"
         )
     else:
         keys = (
-            "away", "away_team", "away_name",
-            "away_team_name", "visitor",
-            "guest", "مهمان", "میهمان",
-            "خارج از خانه", "تیم_مهمان"
+            "away",
+            "mear",
+            "away_team",
+            "away_name",
+            "away_team_name",
+            "visitor",
+            "guest",
+            "مهمان",
+            "میهمان",
+            "خارج از خانه",
+            "تیم_مهمان"
         )
 
-    return text_value(first_value(match, keys, "نامشخص"))
+    return text_value(
+        first_value(match, keys, "نامشخص")
+    )
 
 
 def get_match_date(match):
@@ -251,16 +271,24 @@ def get_match_date(match):
 
 
 def is_finished(match):
-    status = str(first_value(
-        match,
-        ("status", "status_text", "وضعیت"),
-        ""
-    )).lower()
+    status = str(
+        first_value(
+            match,
+            ("status", "status_text", "وضعیت"),
+            ""
+        )
+    ).lower()
 
     finished_values = (
-        "finished", "ft", "aet", "pen",
-        "after extra time", "after penalties",
-        "full time", "پایان یافته", "پایان",
+        "finished",
+        "ft",
+        "aet",
+        "pen",
+        "after extra time",
+        "after penalties",
+        "full time",
+        "پایان یافته",
+        "پایان",
         "تمام شده"
     )
 
@@ -268,30 +296,38 @@ def is_finished(match):
 
 
 def get_round(match):
-    return text_value(first_value(
-        match,
-        (
-            "round", "round_name", "week",
-            "matchday", "round_number",
-            "هفته", "دور"
-        ),
-        ""
-    ))
+    return text_value(
+        first_value(
+            match,
+            (
+                "round",
+                "round_name",
+                "week",
+                "matchday",
+                "round_number",
+                "هفته",
+                "دور"
+            ),
+            ""
+        )
+    )
 
 
 def get_fixtures(slug):
     today = date.today()
     all_matches = {}
 
-    # ۱۴ روز گذشته و ۷ روز آینده
     for offset in range(-14, 8):
         match_date = today + timedelta(days=offset)
 
-        url = api("fixtures", {
-            "sport": "football",
-            "date": match_date.isoformat(),
-            "competition": slug
-        })
+        url = api(
+            "fixtures",
+            {
+                "sport": "football",
+                "date": match_date.isoformat(),
+                "competition": slug
+            }
+        )
 
         data = get_json(url)
 
@@ -337,6 +373,7 @@ def week_key(match):
         return "round:" + official_round
 
     year, week, _ = match_day.isocalendar()
+
     return f"week:{year}-{week:02d}"
 
 
@@ -364,13 +401,12 @@ def completed_weeks(matches):
         if not dates:
             continue
 
-        # هفته تقویمی باید تمام شده باشد.
         if key.startswith("week:"):
             last_day = max(dates)
+
             if last_day >= today:
                 continue
 
-        # تمام مسابقات گروه باید پایان یافته باشند.
         if all(is_finished(game) for game in games):
             ready.append((key, games))
 
@@ -382,32 +418,13 @@ def completed_weeks(matches):
 # ==========================================
 
 def get_standings(slug):
-    url = api("standings", {
-        "sport": "football",
-        "slug": slug
-    })
-
-    data = get_json(url)
-
-    if not data:
-        return []
-
-    return find_list(
-        data,
-        ("rows", "standings", "table", "teams", "data")
+    url = api(
+        "standings",
+        {
+            "sport": "football",
+            "slug": slug
+        }
     )
-
-
-# ==========================================
-# گلزنان و پاس‌گل‌ها
-# ==========================================
-
-def get_players(slug, stat):
-    url = api("topscorers", {
-        "sport": "football",
-        "slug": slug,
-        "stat": stat
-    })
 
     data = get_json(url)
 
@@ -417,9 +434,43 @@ def get_players(slug, stat):
     return find_list(
         data,
         (
-            "players", "topscorers",
-            "top_scorers", "rows",
-            "results", "data"
+            "rows",
+            "standings",
+            "table",
+            "teams",
+            "data"
+        )
+    )
+
+
+# ==========================================
+# گلزنان و پاس‌گل‌ها
+# ==========================================
+
+def get_players(slug, stat):
+    url = api(
+        "topscorers",
+        {
+            "sport": "football",
+            "slug": slug,
+            "stat": stat
+        }
+    )
+
+    data = get_json(url)
+
+    if not data:
+        return []
+
+    return find_list(
+        data,
+        (
+            "players",
+            "topscorers",
+            "top_scorers",
+            "rows",
+            "results",
+            "data"
         )
     )
 
@@ -430,8 +481,12 @@ def get_players(slug, stat):
 
 def rtl(value):
     value = str(value)
+
     try:
-        return get_display(arabic_reshaper.reshape(value))
+        return get_display(
+            arabic_reshaper.reshape(value)
+        )
+
     except Exception:
         return value
 
@@ -463,7 +518,7 @@ def draw_text(draw, xy, value, font, fill=TEXT_COLOR):
 
 
 # ==========================================
-# ساخت تصویر
+# ساخت تصویر جدول
 # ==========================================
 
 def make_image(title, competition, headers, rows):
@@ -518,7 +573,11 @@ def make_image(title, competition, headers, rows):
     column_width = IMAGE_WIDTH // columns
 
     for index, header in enumerate(headers):
-        x = IMAGE_WIDTH - (index + 1) * column_width + 20
+        x = (
+            IMAGE_WIDTH
+            - (index + 1) * column_width
+            + 20
+        )
 
         draw_text(
             draw,
@@ -530,7 +589,11 @@ def make_image(title, competition, headers, rows):
     y += header_height
 
     for row_index, row in enumerate(rows):
-        color = ALT_COLOR if row_index % 2 == 0 else BACKGROUND
+        color = (
+            ALT_COLOR
+            if row_index % 2 == 0
+            else BACKGROUND
+        )
 
         draw.rectangle(
             (0, y, IMAGE_WIDTH, y + row_height),
@@ -538,7 +601,11 @@ def make_image(title, competition, headers, rows):
         )
 
         for index, value in enumerate(row):
-            x = IMAGE_WIDTH - (index + 1) * column_width + 20
+            x = (
+                IMAGE_WIDTH
+                - (index + 1) * column_width
+                + 20
+            )
 
             draw_text(
                 draw,
@@ -550,6 +617,7 @@ def make_image(title, competition, headers, rows):
         y += row_height
 
     output = BytesIO()
+
     image.save(output, format="PNG")
     output.seek(0)
 
@@ -557,7 +625,7 @@ def make_image(title, competition, headers, rows):
 
 
 # ==========================================
-# آماده‌سازی جدول
+# آماده‌سازی جدول رده‌بندی
 # ==========================================
 
 def standings_rows(items):
@@ -568,33 +636,47 @@ def standings_rows(items):
             continue
 
         position = first_value(
-            item, ("position", "rank", "place", "رتبه"), index
+            item,
+            ("position", "rank", "place", "رتبه"),
+            index
         )
 
-        name = text_value(first_value(
-            item,
-            ("team", "name", "team_name", "club", "تیم"),
-            "نامشخص"
-        ))
+        name = text_value(
+            first_value(
+                item,
+                ("team", "name", "team_name", "club", "تیم"),
+                "نامشخص"
+            )
+        )
 
         played = first_value(
-            item, ("played", "matches", "mp", "بازی"), "-"
+            item,
+            ("played", "matches", "mp", "بازی"),
+            "-"
         )
 
         won = first_value(
-            item, ("won", "wins", "w", "برد"), "-"
+            item,
+            ("won", "wins", "w", "برد"),
+            "-"
         )
 
         draw = first_value(
-            item, ("draw", "draws", "d", "مساوی"), "-"
+            item,
+            ("draw", "draws", "d", "مساوی"),
+            "-"
         )
 
         lost = first_value(
-            item, ("lost", "losses", "l", "باخت"), "-"
+            item,
+            ("lost", "losses", "l", "باخت"),
+            "-"
         )
 
         points = first_value(
-            item, ("points", "pts", "امتیاز"), "-"
+            item,
+            ("points", "pts", "امتیاز"),
+            "-"
         )
 
         rows.append([
@@ -610,6 +692,10 @@ def standings_rows(items):
     return rows
 
 
+# ==========================================
+# آماده‌سازی گلزنان و پاس‌گل‌ها
+# ==========================================
+
 def player_rows(items, stat):
     rows = []
 
@@ -617,17 +703,21 @@ def player_rows(items, stat):
         if not isinstance(item, dict):
             continue
 
-        name = text_value(first_value(
-            item,
-            ("player", "name", "player_name", "بازیکن"),
-            "نامشخص"
-        ))
+        name = text_value(
+            first_value(
+                item,
+                ("player", "name", "player_name", "بازیکن"),
+                "نامشخص"
+            )
+        )
 
-        team = text_value(first_value(
-            item,
-            ("team", "team_name", "club", "تیم"),
-            "-"
-        ))
+        team = text_value(
+            first_value(
+                item,
+                ("team", "team_name", "club", "تیم"),
+                "-"
+            )
+        )
 
         if stat == "goals":
             amount = first_value(
@@ -653,11 +743,14 @@ def player_rows(items, stat):
 
 
 # ==========================================
-# ارسال عکس به تلگرام
+# ارسال تصویر به تلگرام
 # ==========================================
 
 def send_photo(photo, caption):
-    url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
+    url = (
+        f"https://api.telegram.org/"
+        f"bot{TOKEN}/sendPhoto"
+    )
 
     boundary = "----FootballGolranBoundary"
 
@@ -667,35 +760,61 @@ def send_photo(photo, caption):
         body.extend(
             f"--{boundary}\r\n".encode()
         )
+
         body.extend(
-            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
+            (
+                f'Content-Disposition: form-data; '
+                f'name="{name}"\r\n\r\n'
+            ).encode()
         )
-        body.extend(str(value).encode("utf-8"))
+
+        body.extend(
+            str(value).encode("utf-8")
+        )
+
         body.extend(b"\r\n")
 
     add_field("chat_id", CHANNEL)
     add_field("caption", caption)
 
-    body.extend(f"--{boundary}\r\n".encode())
     body.extend(
-        b'Content-Disposition: form-data; name="photo"; filename="table.png"\r\n'
+        f"--{boundary}\r\n".encode()
     )
-    body.extend(b"Content-Type: image/png\r\n\r\n")
+
+    body.extend(
+        b'Content-Disposition: form-data; '
+        b'name="photo"; filename="table.png"\r\n'
+    )
+
+    body.extend(
+        b"Content-Type: image/png\r\n\r\n"
+    )
+
     body.extend(photo.read())
     body.extend(b"\r\n")
-    body.extend(f"--{boundary}--\r\n".encode())
+
+    body.extend(
+        f"--{boundary}--\r\n".encode()
+    )
 
     request = urllib.request.Request(
         url,
         data=bytes(body),
         headers={
-            "Content-Type": f"multipart/form-data; boundary={boundary}"
+            "Content-Type":
+            f"multipart/form-data; boundary={boundary}"
         }
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        with urllib.request.urlopen(
+            request,
+            timeout=60
+        ) as response:
+
+            result = json.loads(
+                response.read().decode("utf-8")
+            )
 
         if result.get("ok"):
             print("تصویر با موفقیت منتشر شد.")
@@ -715,7 +834,9 @@ def send_photo(photo, caption):
 
 def publish_week(slug, competition, week, state):
     standings = get_standings(slug)
+
     scorers = get_players(slug, "goals")
+
     assists = get_players(slug, "assists")
 
     jobs = [
@@ -723,21 +844,36 @@ def publish_week(slug, competition, week, state):
             "id": "standings",
             "title": "جدول رده‌بندی",
             "headers": [
-                "رتبه", "تیم", "بازی",
-                "برد", "مساوی", "باخت", "امتیاز"
+                "رتبه",
+                "تیم",
+                "بازی",
+                "برد",
+                "مساوی",
+                "باخت",
+                "امتیاز"
             ],
             "rows": standings_rows(standings)
         },
         {
             "id": "scorers",
             "title": "برترین گلزنان",
-            "headers": ["رتبه", "بازیکن", "تیم", "گل"],
+            "headers": [
+                "رتبه",
+                "بازیکن",
+                "تیم",
+                "گل"
+            ],
             "rows": player_rows(scorers, "goals")
         },
         {
             "id": "assists",
             "title": "برترین پاس‌گل‌ها",
-            "headers": ["رتبه", "بازیکن", "تیم", "پاس‌گل"],
+            "headers": [
+                "رتبه",
+                "بازیکن",
+                "تیم",
+                "پاس‌گل"
+            ],
             "rows": player_rows(assists, "assists")
         }
     ]
@@ -750,7 +886,10 @@ def publish_week(slug, competition, week, state):
             continue
 
         if not job["rows"]:
-            print("اطلاعات این بخش موجود نیست:", key)
+            print(
+                "اطلاعات این بخش موجود نیست:",
+                key
+            )
             continue
 
         photo = make_image(
@@ -764,7 +903,7 @@ def publish_week(slug, competition, week, state):
             f"⚽ {competition}\n"
             f"📊 {job['title']}\n"
             f"📢 فوتبال گلران\n"
-            f"منبع اطلاعات: SportScore"
+            f"منبع: https://sportscore.com"
         )
 
         if send_photo(photo, caption):
@@ -779,7 +918,9 @@ def publish_week(slug, competition, week, state):
 # ==========================================
 
 def main():
-    print("ربات جدول‌های فوتبال گلران شروع شد.")
+    print(
+        "ربات جدول‌های فوتبال گلران شروع شد."
+    )
 
     state = load_state()
 
@@ -790,16 +931,24 @@ def main():
         try:
             matches = get_fixtures(slug)
 
-            print("تعداد مسابقات دریافت‌شده:", len(matches))
+            print(
+                "تعداد مسابقات دریافت‌شده:",
+                len(matches)
+            )
 
             if not matches:
-                print("مسابقه‌ای دریافت نشد:", competition)
+                print(
+                    "مسابقه‌ای دریافت نشد:",
+                    competition
+                )
                 continue
 
             weeks = completed_weeks(matches)
 
             if not weeks:
-                print("هنوز هفته تکمیل‌شده‌ای پیدا نشد.")
+                print(
+                    "هنوز هفته تکمیل‌شده‌ای پیدا نشد."
+                )
                 continue
 
             for week, games in weeks:
@@ -818,12 +967,18 @@ def main():
                 )
 
         except Exception as error:
-            print("خطا در لیگ:", competition, error)
+            print(
+                "خطا در لیگ:",
+                competition,
+                error
+            )
 
     save_state(state)
 
     print("--------------------------------")
-    print("بررسی همه رقابت‌ها پایان یافت.")
+    print(
+        "بررسی همه رقابت‌ها پایان یافت."
+    )
 
 
 if __name__ == "__main__":
