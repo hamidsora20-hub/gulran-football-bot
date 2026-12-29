@@ -1,4 +1,3 @@
-
 import os
 import json
 import time
@@ -13,9 +12,9 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 
 
-# ==========================================
+# =========================================================
 # تنظیمات اصلی
-# ==========================================
+# =========================================================
 
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL = "@FootballGolran"
@@ -26,16 +25,24 @@ STATE_FILE = "tables_published.json"
 REQUEST_DELAY = 0.15
 MAX_RETRIES = 3
 
-IMAGE_WIDTH = 1400
-BACKGROUND = (15, 25, 40)
-HEADER_COLOR = (20, 90, 65)
-TEXT_COLOR = (245, 245, 245)
-ALT_COLOR = (25, 40, 55)
+IMAGE_WIDTH = 1600
+BACKGROUND = (7, 19, 35)
+ROW_DARK = (9, 25, 44)
+ROW_LIGHT = (19, 42, 62)
+HEADER_COLOR = (0, 105, 66)
+GREEN = (0, 220, 125)
+BLUE = (0, 145, 230)
+TEXT_COLOR = (245, 248, 252)
+MUTED_COLOR = (180, 198, 211)
+
+# نام فایل فونت در runner اوبونتو
+FONT_REGULAR = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
-# ==========================================
+# =========================================================
 # لیگ‌ها
-# ==========================================
+# =========================================================
 
 COMPETITIONS = {
     "english-premier-league": "لیگ برتر انگلیس",
@@ -66,14 +73,191 @@ COMPETITIONS = {
 }
 
 
-# ==========================================
+# =========================================================
+# واژه‌نامه نام تیم‌ها
+# نام‌های ناشناخته برای جلوگیری از ترجمه اشتباه، انگلیسی می‌مانند.
+# =========================================================
+
+TEAM_TRANSLATIONS = {
+    "Manchester City": "منچستر سیتی",
+    "Manchester United": "منچستر یونایتد",
+    "Liverpool": "لیورپول",
+    "Arsenal": "آرسنال",
+    "Chelsea": "چلسی",
+    "Tottenham Hotspur": "تاتنهام",
+    "Newcastle United": "نیوکاسل",
+    "Aston Villa": "استون ویلا",
+    "Brighton Hove Albion": "برایتون",
+    "Brighton & Hove Albion": "برایتون",
+    "West Ham United": "وستهم",
+    "Everton": "اورتون",
+    "Brentford": "برنتفورد",
+    "Fulham": "فولام",
+    "Crystal Palace": "کریستال پالاس",
+    "Nottingham Forest": "ناتینگهام فارست",
+    "Bournemouth": "بورنموث",
+    "Bournemouth AFC": "بورنموث",
+    "Wolverhampton Wanderers": "ولورهمپتون",
+    "Wolves": "ولورهمپتون",
+    "Leeds United": "لیدز یونایتد",
+    "Sunderland": "ساندرلند",
+    "Burnley": "برنلی",
+    "Coventry City": "کاونتری سیتی",
+    "Hull City": "هال سیتی",
+    "Ipswich Town": "ایپسویچ تاون",
+
+    "Barcelona": "بارسلونا",
+    "FC Barcelona": "بارسلونا",
+    "Real Madrid": "رئال مادرید",
+    "Atletico Madrid": "اتلتیکو مادرید",
+    "Atlético Madrid": "اتلتیکو مادرید",
+    "Real Betis": "رئال بتیس",
+    "Sevilla": "سویا",
+    "Villarreal": "ویارئال",
+    "Real Sociedad": "رئال سوسیداد",
+    "Athletic Bilbao": "اتلتیک بیلبائو",
+    "Athletic Club": "اتلتیک بیلبائو",
+    "Girona": "ژیرونا",
+    "Valencia": "والنسیا",
+    "Getafe": "ختافه",
+    "Osasuna": "اوساسونا",
+    "Celta Vigo": "سلتاویگو",
+    "Mallorca": "مایورکا",
+    "Espanyol": "اسپانیول",
+    "Alaves": "آلاوس",
+    "Deportivo Alaves": "آلاوس",
+    "Rayo Vallecano": "رایو وایکانو",
+    "Las Palmas": "لاس پالماس",
+    "Leganes": "لگانس",
+
+    "Bayern Munich": "بایرن مونیخ",
+    "Borussia Dortmund": "بروسیا دورتموند",
+    "Bayer Leverkusen": "بایر لورکوزن",
+    "RB Leipzig": "لایپزیگ",
+    "Eintracht Frankfurt": "آینتراخت فرانکفورت",
+    "Stuttgart": "اشتوتگارت",
+    "VfB Stuttgart": "اشتوتگارت",
+    "Wolfsburg": "وولفسبورگ",
+    "Freiburg": "فرایبورگ",
+    "Mainz": "ماینتس",
+    "Werder Bremen": "وردربرمن",
+    "Hoffenheim": "هوفنهایم",
+    "Borussia Monchengladbach": "مونشن‌گلادباخ",
+
+    "Paris Saint-Germain": "پاری‌سن‌ژرمن",
+    "PSG": "پاری‌سن‌ژرمن",
+    "Marseille": "مارسی",
+    "Monaco": "موناکو",
+    "Lille": "لیل",
+    "Lyon": "لیون",
+    "Nice": "نیس",
+    "Lens": "لانس",
+
+    "Juventus": "یوونتوس",
+    "Inter": "اینتر",
+    "Inter Milan": "اینتر",
+    "AC Milan": "آث میلان",
+    "Milan": "آث میلان",
+    "Napoli": "ناپولی",
+    "Roma": "رم",
+    "Lazio": "لاتزیو",
+    "Atalanta": "آتالانتا",
+    "Fiorentina": "فیورنتینا",
+
+    "Ajax": "آژاکس",
+    "PSV Eindhoven": "پی‌اس‌وی آیندهوون",
+    "Feyenoord": "فاینورد",
+    "Al Hilal": "الهلال",
+    "Al Nassr": "النصر",
+    "Al Ittihad": "الاتحاد",
+    "Al Ahli": "الاهلی"
+}
+
+
+# =========================================================
+# واژه‌نامه بازیکنان شناخته‌شده
+# =========================================================
+
+PLAYER_TRANSLATIONS = {
+    "Erling Haaland": "ارلینگ هالند",
+    "Dominic Calvert-Lewin": "دومینیک کالورت لوین",
+    "Nicolas Jackson": "نیکلاس جکسون",
+    "Alysson Edward Franco da Rocha": "آلیسون ادوارد فرانکو دا روشا",
+    "Harvey Barnes": "هاروی بارنز",
+    "João Pedro": "ژوائو پدرو",
+    "Joao Pedro": "ژوائو پدرو",
+    "Kai Havertz": "کای هاورتز",
+    "Bruno Fernandes": "برونو فرناندز",
+    "Oliver McBurnie": "الیور مک‌برنی",
+    "Thierno Barry": "تیرنو بری",
+    "Alexander Isak": "الکساندر ایساک",
+    "Pascal Groß": "پاسکال گروس",
+    "Pascal Gross": "پاسکال گروس",
+    "Charalampos Kostoulas": "چارالامپوس کوستولاس",
+    "Francisco Evanilson": "فرانسیسکو اوانیلسون",
+    "Evanilson": "اوانیلسون",
+    "Marcus Tavernier": "مارکوس تاورنیه",
+    "Morgan Rogers": "مورگان راجرز",
+    "Martin Odegaard": "مارتین اودگارد",
+    "Martin Ødegaard": "مارتین اودگارد",
+    "Bryan Mbeumo": "برایان امبومو",
+    "Jean-Philippe Mateta": "ژان فیلیپ متتا",
+    "James Maddison": "جیمز مدیسون",
+    "Johan Manzambi": "یوهان مانزامبی",
+    "Florian Wirtz": "فلوریان ویرتز",
+    "Maxim De Cuyper": "ماکسیم د کویپر",
+    "Josko Gvardiol": "یوشکو گواردیول",
+    "Joško Gvardiol": "یوشکو گواردیول",
+    "Declan Rice": "دکلان رایس",
+    "Pedro Neto": "پدرو نتو",
+    "John McGinn": "جان مک‌گین",
+    "Bradley Barcola": "بردلی بارکولا",
+    "Ben White": "بن وایت",
+    "Diego Gomez": "دیگو گومز",
+    "Cole Palmer": "کول پالمر",
+    "Morgan Gibbs-White": "مورگان گیبس وایت",
+    "Jaidon Anthony": "جیدون آنتونی",
+    "Jacob Murphy": "جیکوب مورفی",
+    "Daichi Kamada": "دایچی کامادا",
+    "Trai Hume": "ترای هیوم",
+    "Mohammed Kudus": "محمد قدوس",
+    "Robert Lewandowski": "روبرت لواندوفسکی",
+    "Kylian Mbappe": "کیلیان امباپه",
+    "Kylian Mbappé": "کیلیان امباپه",
+    "Vinicius Junior": "وینیسیوس جونیور",
+    "Vinícius Júnior": "وینیسیوس جونیور",
+    "Jude Bellingham": "جود بلینگام",
+    "Lamine Yamal": "لامین یامال",
+    "Raphinha": "رافینیا",
+    "Mohamed Salah": "محمد صلاح",
+    "Bukayo Saka": "بوکایو ساکا",
+    "Harry Kane": "هری کین",
+    "Lautaro Martinez": "لائوتارو مارتینز",
+    "Lautaro Martínez": "لائوتارو مارتینز",
+    "Cristiano Ronaldo": "کریستیانو رونالدو",
+    "Lionel Messi": "لیونل مسی"
+}
+
+
+def translate_team(name):
+    name = str(name or "").strip()
+    return TEAM_TRANSLATIONS.get(name, name)
+
+
+def translate_player(name):
+    name = str(name or "").strip()
+    return PLAYER_TRANSLATIONS.get(name, name)
+
+
+# =========================================================
 # ابزارهای عمومی
-# ==========================================
+# =========================================================
 
 def load_state():
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -104,7 +288,6 @@ def first_value(data, keys, default=""):
 
     for key in keys:
         value = data.get(key)
-
         if value is not None and value != "":
             return value
 
@@ -112,11 +295,10 @@ def first_value(data, keys, default=""):
 
 
 def find_list(data, possible_keys):
-    """
-    جست‌وجوی بازگشتی فهرست در پاسخ API.
-    """
-
+    """جست‌وجوی فهرست در پاسخ‌های تو در توی API."""
     if isinstance(data, list):
+        if data and all(isinstance(x, dict) for x in data):
+            return data
         return data
 
     if not isinstance(data, dict):
@@ -124,14 +306,12 @@ def find_list(data, possible_keys):
 
     for key in possible_keys:
         value = data.get(key)
-
         if isinstance(value, list):
             return value
 
     for value in data.values():
         if isinstance(value, (dict, list)):
             result = find_list(value, possible_keys)
-
             if result:
                 return result
 
@@ -143,37 +323,15 @@ def api(endpoint, params):
     return f"{API}/{endpoint}/?{query}"
 
 
-def to_number(value, default=0):
-    """
-    تبدیل ارقام فارسی و عربی به عدد.
-    """
-
+def number_text(value):
     if value is None or value == "":
-        return default
-
-    if isinstance(value, (int, float)):
-        return value
-
-    value = str(value)
-
-    persian_digits = "۰۱۲۳۴۵۶۷۸۹"
-    arabic_digits = "٠١٢٣٤٥٦٧٨٩"
-
-    for index, digit in enumerate(persian_digits):
-        value = value.replace(digit, str(index))
-
-    for index, digit in enumerate(arabic_digits):
-        value = value.replace(digit, str(index))
-
-    try:
-        return float(value) if "." in value else int(value)
-    except Exception:
-        return default
+        return "-"
+    return str(value)
 
 
-# ==========================================
+# =========================================================
 # ارتباط با SportScore
-# ==========================================
+# =========================================================
 
 def get_json(url):
     headers = {
@@ -183,19 +341,12 @@ def get_json(url):
 
     for attempt in range(MAX_RETRIES):
         try:
-            request = urllib.request.Request(
-                url,
-                headers=headers
-            )
+            request = urllib.request.Request(url, headers=headers)
 
-            with urllib.request.urlopen(
-                request,
-                timeout=40
-            ) as response:
+            with urllib.request.urlopen(request, timeout=40) as response:
                 raw = response.read().decode("utf-8")
 
             time.sleep(REQUEST_DELAY)
-
             return json.loads(raw)
 
         except urllib.error.HTTPError as error:
@@ -218,20 +369,18 @@ def get_json(url):
     return None
 
 
-# ==========================================
+# =========================================================
 # خواندن مسابقات
-# ==========================================
+# =========================================================
 
 def get_matches(data):
+    if isinstance(data, list):
+        return data
+
     if not isinstance(data, dict):
         return []
 
-    matches = data.get("matches")
-
-    if isinstance(matches, list):
-        return matches
-
-    for key in ("fixtures", "data", "results", "مسابقات"):
+    for key in ("matches", "fixtures", "data", "results", "مسابقات"):
         value = data.get(key)
 
         if isinstance(value, list):
@@ -239,7 +388,6 @@ def get_matches(data):
 
         if isinstance(value, dict):
             result = get_matches(value)
-
             if result:
                 return result
 
@@ -249,40 +397,22 @@ def get_matches(data):
 def team_name(match, home=True):
     if home:
         keys = (
-            "home",
-            "home_team",
-            "home_name",
-            "home_team_name",
-            "local_team",
-            "host",
-            "خانه",
-            "تیم_خانه",
-            "میزبان"
+            "home", "home_team", "home_name", "home_team_name",
+            "local_team", "host", "خانه", "تیم_خانه", "میزبان"
         )
     else:
         keys = (
-            "away",
-            "mear",
-            "away_team",
-            "away_name",
-            "away_team_name",
-            "visitor",
-            "guest",
-            "مهمان",
-            "میهمان",
-            "خارج از خانه",
-            "تیم_مهمان"
+            "away", "mear", "away_team", "away_name", "away_team_name",
+            "visitor", "guest", "مهمان", "میهمان",
+            "خارج از خانه", "تیم_مهمان"
         )
 
-    return text_value(
-        first_value(match, keys, "نامشخص")
-    )
+    return text_value(first_value(match, keys, "نامشخص"))
 
 
 def get_match_date(match):
     value = first_value(
-        match,
-        ("time", "date", "datetime", "زمان")
+        match, ("time", "date", "datetime", "زمان"), ""
     )
 
     if not value:
@@ -304,24 +434,13 @@ def get_match_date(match):
 
 def is_finished(match):
     status = str(
-        first_value(
-            match,
-            ("status", "status_text", "وضعیت"),
-            ""
-        )
+        first_value(match, ("status", "status_text", "وضعیت"), "")
     ).lower()
 
     finished_values = (
-        "finished",
-        "ft",
-        "aet",
-        "pen",
-        "after extra time",
-        "after penalties",
-        "full time",
-        "پایان یافته",
-        "پایان",
-        "تمام شده"
+        "finished", "ft", "aet", "pen", "after extra time",
+        "after penalties", "full time", "پایان یافته",
+        "پایان", "تمام شده"
     )
 
     return any(value in status for value in finished_values)
@@ -331,15 +450,8 @@ def get_round(match):
     return text_value(
         first_value(
             match,
-            (
-                "round",
-                "round_name",
-                "week",
-                "matchday",
-                "round_number",
-                "هفته",
-                "دور"
-            ),
+            ("round", "round_name", "week", "matchday",
+             "round_number", "هفته", "دور"),
             ""
         )
     )
@@ -362,19 +474,15 @@ def get_fixtures(slug):
         )
 
         data = get_json(url)
-
         if not data:
             continue
 
-        matches = get_matches(data)
-
-        for match in matches:
+        for match in get_matches(data):
             if not isinstance(match, dict):
                 continue
 
             home = team_name(match, True)
             away = team_name(match, False)
-
             match_day = get_match_date(match) or match_date
 
             identity = (
@@ -389,23 +497,21 @@ def get_fixtures(slug):
     return list(all_matches.values())
 
 
-# ==========================================
+# =========================================================
 # گروه‌بندی مسابقات
-# ==========================================
+# توجه: اگر API شماره دور رسمی ندهد، از هفته تقویمی استفاده می‌شود.
+# =========================================================
 
 def week_key(match):
     match_day = get_match_date(match)
-
     if not match_day:
         return None
 
     official_round = get_round(match)
-
     if official_round:
         return "round:" + official_round
 
     year, week, _ = match_day.isocalendar()
-
     return f"week:{year}-{week:02d}"
 
 
@@ -414,11 +520,8 @@ def completed_weeks(matches):
 
     for match in matches:
         key = week_key(match)
-
-        if not key:
-            continue
-
-        groups.setdefault(key, []).append(match)
+        if key:
+            groups.setdefault(key, []).append(match)
 
     today = date.today()
     ready = []
@@ -433,11 +536,8 @@ def completed_weeks(matches):
         if not dates:
             continue
 
-        if key.startswith("week:"):
-            last_day = max(dates)
-
-            if last_day >= today:
-                continue
+        if key.startswith("week:") and max(dates) >= today:
+            continue
 
         if all(is_finished(game) for game in games):
             ready.append((key, games))
@@ -445,64 +545,33 @@ def completed_weeks(matches):
     return ready
 
 
-# ==========================================
-# جدول رده‌بندی
-# ==========================================
+# =========================================================
+# دریافت جدول رده‌بندی
+# =========================================================
 
 def get_standings(slug):
     url = api(
         "standings",
-        {
-            "sport": "football",
-            "slug": slug
-        }
+        {"sport": "football", "slug": slug}
     )
 
     data = get_json(url)
-
     if not data:
         print("پاسخ جدول رده‌بندی خالی است:", slug)
         return []
 
-    # ساختار واقعی SportScore:
-    # tables -> rows
-
-    tables = data.get("tables", [])
-
-    if isinstance(tables, list):
-        all_rows = []
-
-        for table in tables:
-            if not isinstance(table, dict):
-                continue
-
-            rows = table.get("rows", [])
-
-            if isinstance(rows, list):
-                all_rows.extend(rows)
-
-        if all_rows:
-            print("تعداد تیم‌های جدول:", len(all_rows))
-            return all_rows
-
-    # روش جایگزین برای ساختارهای دیگر API
-    result = find_list(
+    items = find_list(
         data,
-        (
-            "rows",
-            "standings",
-            "table",
-            "teams"
-        )
+        ("rows", "standings", "table", "teams", "data", "results")
     )
 
-    print("تعداد تیم‌های جدول:", len(result))
-    return result
+    print("تعداد ردیف‌های جدول:", slug, len(items))
+    return items
 
 
-# ==========================================
-# گلزنان و پاس‌گل‌ها
-# ==========================================
+# =========================================================
+# دریافت گلزنان و پاس‌گل‌ها
+# =========================================================
 
 def get_players(slug, stat):
     url = api(
@@ -515,197 +584,72 @@ def get_players(slug, stat):
     )
 
     data = get_json(url)
-
     if not data:
         print("پاسخ بازیکنان خالی است:", slug, stat)
         return []
 
-    # جست‌وجوی فهرست بازیکنان در ساختارهای مختلف
-
-    players = find_list(
+    items = find_list(
         data,
         (
-            "players",
-            "topscorers",
-            "top_scorers",
-            "rows",
-            "results"
+            "players", "topscorers", "top_scorers",
+            "rows", "results", "data"
         )
     )
 
-    if not players and isinstance(data, list):
-        players = data
-
-    # بعضی پاسخ‌ها مستقیماً یک بازیکن را در فهرست دارند.
-    if not players and isinstance(data, dict):
-        if (
-            "player" in data
-            or "بازیکن" in data
-        ):
-            players = [data]
-
-    print(
-        f"تعداد بازیکنان ({stat}):",
-        len(players),
-        "| لیگ:",
-        slug
-    )
-
-    return players
+    print("تعداد بازیکنان:", slug, stat, len(items))
+    return items
 
 
-# ==========================================
-# نمایش فارسی
-# ==========================================
+# =========================================================
+# فارسی‌سازی و نوشتار راست‌به‌چپ
+# =========================================================
 
 def rtl(value):
     value = str(value)
 
     try:
-        return get_display(
-            arabic_reshaper.reshape(value)
-        )
-
+        reshaped = arabic_reshaper.reshape(value)
+        return get_display(reshaped)
     except Exception:
         return value
 
 
-def load_font(size):
-    paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    ]
+def load_font(size, bold=False):
+    path = FONT_BOLD if bold else FONT_REGULAR
 
-    for path in paths:
-        if os.path.exists(path):
-            try:
-                return ImageFont.truetype(path, size)
-            except Exception:
-                pass
+    if os.path.exists(path):
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            pass
 
     return ImageFont.load_default()
 
 
-def draw_text(draw, xy, value, font, fill=TEXT_COLOR):
+def draw_center(draw, center, value, font, fill=TEXT_COLOR):
+    """متن را بدون direction اضافی، در مرکز خانه رسم می‌کند."""
+    draw.text(
+        center,
+        rtl(value),
+        font=font,
+        fill=fill,
+        anchor="mm"
+    )
+
+
+def draw_right(draw, xy, value, font, fill=TEXT_COLOR):
     draw.text(
         xy,
         rtl(value),
         font=font,
         fill=fill,
-        direction="rtl"
+        anchor="ra"
     )
 
 
-# ==========================================
-# ساخت تصویر جدول
-# ==========================================
-
-def make_image(title, competition, headers, rows):
-    row_height = 75
-    header_height = 120
-    title_height = 130
-
-    if not rows:
-        rows = [["اطلاعات موجود نیست"]]
-
-    height = (
-        title_height
-        + header_height
-        + row_height * len(rows)
-        + 50
-    )
-
-    image = Image.new(
-        "RGB",
-        (IMAGE_WIDTH, height),
-        BACKGROUND
-    )
-
-    draw = ImageDraw.Draw(image)
-
-    title_font = load_font(42)
-    header_font = load_font(27)
-    row_font = load_font(25)
-
-    draw_text(
-        draw,
-        (IMAGE_WIDTH - 40, 30),
-        "فوتبال گلران",
-        title_font
-    )
-
-    draw_text(
-        draw,
-        (IMAGE_WIDTH - 40, 85),
-        f"{competition} | {title}",
-        header_font
-    )
-
-    y = title_height
-
-    draw.rectangle(
-        (0, y, IMAGE_WIDTH, y + header_height),
-        fill=HEADER_COLOR
-    )
-
-    columns = len(headers)
-    column_width = IMAGE_WIDTH // columns
-
-    for index, header in enumerate(headers):
-        x = (
-            IMAGE_WIDTH
-            - (index + 1) * column_width
-            + 20
-        )
-
-        draw_text(
-            draw,
-            (x, y + 40),
-            header,
-            header_font
-        )
-
-    y += header_height
-
-    for row_index, row in enumerate(rows):
-        color = (
-            ALT_COLOR
-            if row_index % 2 == 0
-            else BACKGROUND
-        )
-
-        draw.rectangle(
-            (0, y, IMAGE_WIDTH, y + row_height),
-            fill=color
-        )
-
-        for index, value in enumerate(row):
-            x = (
-                IMAGE_WIDTH
-                - (index + 1) * column_width
-                + 20
-            )
-
-            draw_text(
-                draw,
-                (x, y + 20),
-                value,
-                row_font
-            )
-
-        y += row_height
-
-    output = BytesIO()
-
-    image.save(output, format="PNG")
-    output.seek(0)
-
-    return output
-
-
-# ==========================================
+# =========================================================
 # آماده‌سازی جدول رده‌بندی
-# ==========================================
+# =========================================================
 
 def standings_rows(items):
     rows = []
@@ -715,12 +659,10 @@ def standings_rows(items):
             continue
 
         position = first_value(
-            item,
-            ("pos", "position", "rank", "place", "رتبه"),
-            index
+            item, ("position", "rank", "place", "رتبه"), index
         )
 
-        name = text_value(
+        team_raw = text_value(
             first_value(
                 item,
                 ("team", "name", "team_name", "club", "تیم"),
@@ -728,218 +670,330 @@ def standings_rows(items):
             )
         )
 
+        team = translate_team(team_raw)
+
         played = first_value(
-            item,
-            ("p", "played", "matches", "mp", "بازی"),
-            "-"
+            item, ("played", "matches", "mp", "تعداد مسابقات", "بازی"), "-"
         )
-
         won = first_value(
-            item,
-            ("w", "won", "wins", "برد"),
-            "-"
+            item, ("won", "wins", "w", "برد"), "-"
         )
-
-        draw = first_value(
-            item,
-            ("d", "draw", "draws", "مساوی"),
-            "-"
+        drawn = first_value(
+            item, ("draw", "draws", "d", "مساوی"), "-"
         )
-
         lost = first_value(
-            item,
-            ("l", "lost", "losses", "باخت"),
-            "-"
+            item, ("lost", "losses", "l", "باخت"), "-"
         )
 
-        points = first_value(
+        goals_for = first_value(
             item,
-            ("pts", "points", "امتیاز"),
+            ("goals_for", "goals_scored", "gf", "گل زده", "زده"),
+            None
+        )
+        goals_against = first_value(
+            item,
+            ("goals_against", "goals_conceded", "ga", "گل خورده", "خورده"),
+            None
+        )
+
+        goals_text = "-"
+        if goals_for is not None and goals_against is not None:
+            goals_text = f"{goals_for}-{goals_against}"
+
+        goal_difference = first_value(
+            item,
+            ("goal_difference", "goal_diff", "gd", "تفاضل گل"),
             "-"
+        )
+        points = first_value(
+            item, ("points", "pts", "امتیاز"), "-"
         )
 
         rows.append([
             str(position),
-            name,
-            str(played),
-            str(won),
-            str(draw),
-            str(lost),
-            str(points)
+            team,
+            number_text(played),
+            number_text(won),
+            number_text(drawn),
+            number_text(lost),
+            goals_text,
+            number_text(goal_difference),
+            number_text(points)
         ])
 
     return rows
 
 
-# ==========================================
-# آماده‌سازی گلزنان و پاس‌گل‌ها
-# ==========================================
+# =========================================================
+# آماده‌سازی جدول گلزنان و پاس‌گل‌ها
+# =========================================================
 
 def player_rows(items, stat):
     rows = []
 
-    # مرتب‌سازی بر اساس تعداد گل یا پاس گل
-    def player_stat(item):
-        if stat == "goals":
-            value = first_value(
-                item,
-                (
-                    "goals",
-                    "goal",
-                    "گل‌ها",
-                    "گل ها",
-                    "گل",
-                    "total"
-                ),
-                0
-            )
-        else:
-            value = first_value(
-                item,
-                (
-                    "assists",
-                    "assist",
-                    "asssets",
-                    "پاس گل‌ها",
-                    "پاس‌گل‌ها",
-                    "پاس گل ها",
-                    "پاس گل",
-                    "پاس_گل"
-                ),
-                0
-            )
+    for index, item in enumerate(items[:20], 1):
+        if not isinstance(item, dict):
+            continue
 
-        return to_number(value, 0)
-
-    valid_items = [
-        item for item in items
-        if isinstance(item, dict)
-    ]
-
-    valid_items.sort(
-        key=player_stat,
-        reverse=True
-    )
-
-    for index, item in enumerate(valid_items[:20], 1):
-
-        position = first_value(
-            item,
-            ("rank", "pos", "position", "رتبه"),
-            index
-        )
-
-        name = text_value(
+        name_raw = text_value(
             first_value(
                 item,
-                (
-                    "player",
-                    "name",
-                    "player_name",
-                    "بازیکن"
-                ),
+                ("player", "name", "player_name", "بازیکن"),
                 "نامشخص"
             )
         )
 
-        team = text_value(
+        team_raw = text_value(
             first_value(
                 item,
-                (
-                    "team",
-                    "team_name",
-                    "club",
-                    "تیم"
-                ),
+                ("team", "team_name", "club", "تیم"),
                 "-"
             )
         )
 
-        amount = player_stat(item)
+        name = translate_player(name_raw)
+        team = translate_team(team_raw)
+
+        if stat == "goals":
+            amount = first_value(
+                item,
+                ("goals", "goal", "total", "value", "گل", "گل‌ها"),
+                "-"
+            )
+        else:
+            amount = first_value(
+                item,
+                (
+                    "assists", "assist", "total", "value",
+                    "پاس_گل", "پاس گل", "پاس گل‌ها", "پاس‌گل‌ها"
+                ),
+                "-"
+            )
+
+        rank = first_value(item, ("rank", "position", "رتبه"), index)
 
         rows.append([
-            str(position),
+            str(rank),
             name,
             team,
-            str(amount)
+            number_text(amount)
         ])
 
     return rows
 
 
-# ==========================================
-# ارسال تصویر به تلگرام
-# ==========================================
+# =========================================================
+# طراحی تصویر حرفه‌ای جدول
+# =========================================================
 
-def send_photo(photo, caption):
-    url = (
-        f"https://api.telegram.org/"
-        f"bot{TOKEN}/sendPhoto"
+def make_image(title, competition, headers, rows):
+    if not rows:
+        return None
+
+    # اندازه و عرض ستون‌ها برای جدول رده‌بندی و بازیکنان
+    if len(headers) == 9:
+        column_widths = [85, 330, 105, 95, 110, 95, 150, 120, 110]
+        row_height = 88
+        header_height = 100
+        title_height = 205
+        header_font = load_font(27, True)
+        row_font = load_font(27, True)
+    else:
+        column_widths = [100, 500, 430, 170]
+        row_height = 88
+        header_height = 100
+        title_height = 205
+        header_font = load_font(30, True)
+        row_font = load_font(28, True)
+
+    # ستون‌ها از چپ به راست؛ ترتیب مطابق نمونه ارسالی
+    total_width = sum(column_widths)
+    left_margin = max(20, (IMAGE_WIDTH - total_width) // 2)
+
+    height = title_height + header_height + row_height * len(rows) + 65
+
+    image = Image.new("RGB", (IMAGE_WIDTH, height), BACKGROUND)
+    draw = ImageDraw.Draw(image)
+
+    # قاب دور تصویر
+    draw.rounded_rectangle(
+        (14, 14, IMAGE_WIDTH - 14, height - 14),
+        radius=35,
+        outline=(0, 120, 100),
+        width=4
     )
 
+    # سربرگ بالا
+    draw.rounded_rectangle(
+        (20, 20, IMAGE_WIDTH - 20, title_height + 20),
+        radius=28,
+        fill=(3, 27, 39),
+        outline=(0, 125, 90),
+        width=3
+    )
+
+    title_font = load_font(54, True)
+    subtitle_font = load_font(34, True)
+    small_font = load_font(23, True)
+
+    draw_center(
+        draw,
+        (IMAGE_WIDTH // 2, 83),
+        "⚽ فوتبال گلران",
+        title_font
+    )
+
+    draw_center(
+        draw,
+        (IMAGE_WIDTH // 2, 151),
+        competition,
+        subtitle_font,
+        (255, 255, 255)
+    )
+
+    draw_center(
+        draw,
+        (IMAGE_WIDTH // 2, 190),
+        title,
+        small_font,
+        (110, 235, 185)
+    )
+
+    # نوار عنوان ستون‌ها
+    table_top = title_height + 25
+    draw.rounded_rectangle(
+        (
+            left_margin,
+            table_top,
+            left_margin + total_width,
+            table_top + header_height
+        ),
+        radius=18,
+        fill=HEADER_COLOR
+    )
+
+    x = left_margin
+    for index, header in enumerate(headers):
+        width = column_widths[index]
+        center_x = x + width // 2
+
+        draw_center(
+            draw,
+            (center_x, table_top + header_height // 2),
+            header,
+            header_font
+        )
+
+        x += width
+
+    # ردیف‌ها
+    y = table_top + header_height
+
+    for row_index, row in enumerate(rows):
+        row_color = ROW_LIGHT if row_index % 2 == 0 else ROW_DARK
+
+        draw.rectangle(
+            (left_margin, y, left_margin + total_width, y + row_height),
+            fill=row_color
+        )
+
+        # نوار رنگی کنار رتبه‌های بالا
+        accent = GREEN if row_index < 4 else BLUE
+        draw.rounded_rectangle(
+            (left_margin, y + 5, left_margin + 10, y + row_height - 5),
+            radius=5,
+            fill=accent
+        )
+
+        x = left_margin
+        for col_index, value in enumerate(row):
+            width = column_widths[col_index]
+            center_x = x + width // 2
+
+            # نام تیم و بازیکن کمی کوچک‌تر تا در ستون جا شود
+            font = row_font
+            if col_index in (1, 2) and len(str(value)) > 17:
+                font = load_font(22, True)
+
+            draw_center(
+                draw,
+                (center_x, y + row_height // 2),
+                value,
+                font
+            )
+
+            x += width
+
+        # خط جداکننده
+        draw.line(
+            (left_margin, y + row_height, left_margin + total_width, y + row_height),
+            fill=(35, 65, 85),
+            width=2
+        )
+
+        y += row_height
+
+    # منبع
+    footer_y = height - 42
+    draw_center(
+        draw,
+        (IMAGE_WIDTH // 2, footer_y),
+        "منبع اطلاعات: SportScore  |  @FootballGolran",
+        load_font(18),
+        MUTED_COLOR
+    )
+
+    output = BytesIO()
+    image.save(output, format="PNG", optimize=True)
+    output.seek(0)
+    return output
+
+
+# =========================================================
+# ارسال تصویر به تلگرام
+# =========================================================
+
+def send_photo(photo, caption):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
     boundary = "----FootballGolranBoundary"
 
     body = bytearray()
 
     def add_field(name, value):
-        body.extend(
-            f"--{boundary}\r\n".encode()
-        )
-
+        body.extend(f"--{boundary}\r\n".encode())
         body.extend(
             (
                 f'Content-Disposition: form-data; '
                 f'name="{name}"\r\n\r\n'
             ).encode()
         )
-
-        body.extend(
-            str(value).encode("utf-8")
-        )
-
+        body.extend(str(value).encode("utf-8"))
         body.extend(b"\r\n")
 
     add_field("chat_id", CHANNEL)
     add_field("caption", caption)
 
-    body.extend(
-        f"--{boundary}\r\n".encode()
-    )
-
+    body.extend(f"--{boundary}\r\n".encode())
     body.extend(
         b'Content-Disposition: form-data; '
-        b'name="photo"; filename="table.png"\r\n'
+        b'name="photo"; filename="football-golran-table.png"\r\n'
     )
-
-    body.extend(
-        b"Content-Type: image/png\r\n\r\n"
-    )
-
+    body.extend(b"Content-Type: image/png\r\n\r\n")
     body.extend(photo.read())
     body.extend(b"\r\n")
-
-    body.extend(
-        f"--{boundary}--\r\n".encode()
-    )
+    body.extend(f"--{boundary}--\r\n".encode())
 
     request = urllib.request.Request(
         url,
         data=bytes(body),
         headers={
-            "Content-Type":
-            f"multipart/form-data; boundary={boundary}"
+            "Content-Type": f"multipart/form-data; boundary={boundary}"
         }
     )
 
     try:
-        with urllib.request.urlopen(
-            request,
-            timeout=60
-        ) as response:
-
-            result = json.loads(
-                response.read().decode("utf-8")
-            )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode("utf-8"))
 
         if result.get("ok"):
             print("تصویر با موفقیت منتشر شد.")
@@ -953,9 +1007,9 @@ def send_photo(photo, caption):
         return False
 
 
-# ==========================================
+# =========================================================
 # انتشار سه جدول
-# ==========================================
+# =========================================================
 
 def publish_week(slug, competition, week, state):
     standings = get_standings(slug)
@@ -967,36 +1021,21 @@ def publish_week(slug, competition, week, state):
             "id": "standings",
             "title": "جدول رده‌بندی",
             "headers": [
-                "رتبه",
-                "تیم",
-                "بازی",
-                "برد",
-                "مساوی",
-                "باخت",
-                "امتیاز"
+                "رتبه", "تیم", "بازی", "برد", "مساوی",
+                "باخت", "گل زده-خورده", "تفاضل", "امتیاز"
             ],
             "rows": standings_rows(standings)
         },
         {
             "id": "scorers",
             "title": "برترین گلزنان",
-            "headers": [
-                "رتبه",
-                "بازیکن",
-                "تیم",
-                "گل"
-            ],
+            "headers": ["رتبه", "بازیکن", "تیم", "گل"],
             "rows": player_rows(scorers, "goals")
         },
         {
             "id": "assists",
             "title": "برترین پاس‌گل‌ها",
-            "headers": [
-                "رتبه",
-                "بازیکن",
-                "تیم",
-                "پاس‌گل"
-            ],
+            "headers": ["رتبه", "بازیکن", "تیم", "پاس‌گل"],
             "rows": player_rows(assists, "assists")
         }
     ]
@@ -1019,6 +1058,10 @@ def publish_week(slug, competition, week, state):
             job["rows"]
         )
 
+        if photo is None:
+            print("تصویر ساخته نشد:", key)
+            continue
+
         caption = (
             f"⚽ {competition}\n"
             f"📊 {job['title']}\n"
@@ -1033,9 +1076,9 @@ def publish_week(slug, competition, week, state):
         time.sleep(2)
 
 
-# ==========================================
+# =========================================================
 # اجرای اصلی
-# ==========================================
+# =========================================================
 
 def main():
     print("ربات جدول‌های فوتبال گلران شروع شد.")
@@ -1049,10 +1092,7 @@ def main():
         try:
             matches = get_fixtures(slug)
 
-            print(
-                "تعداد مسابقات دریافت‌شده:",
-                len(matches)
-            )
+            print("تعداد مسابقات دریافت‌شده:", len(matches))
 
             if not matches:
                 print("مسابقه‌ای دریافت نشد:", competition)
@@ -1061,7 +1101,7 @@ def main():
             weeks = completed_weeks(matches)
 
             if not weeks:
-                print("هنوز هفته تکمیل‌شده‌ای پیدا نشد.")
+                print("هفته تکمیل‌شده‌ای پیدا نشد.")
                 continue
 
             for week, games in weeks:
@@ -1080,11 +1120,7 @@ def main():
                 )
 
         except Exception as error:
-            print(
-                "خطا در لیگ:",
-                competition,
-                error
-            )
+            print("خطا در لیگ:", competition, error)
 
     save_state(state)
 
