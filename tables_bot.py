@@ -1,10 +1,11 @@
+
 import os
 import json
 import time
 import urllib.request
 import urllib.parse
 import urllib.error
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime, timezone
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
@@ -20,11 +21,21 @@ TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL = "@FootballGolran"
 
 API = "https://sportscore.com/api/v1"
-
 STATE_FILE = "tables_published.json"
 
-REQUEST_DELAY = 1.5
+REQUEST_DELAY = 0.15
 MAX_RETRIES = 3
+
+IMAGE_WIDTH = 1400
+BACKGROUND = (15, 25, 40)
+HEADER_COLOR = (20, 90, 65)
+TEXT_COLOR = (245, 245, 245)
+ALT_COLOR = (25, 40, 55)
+
+
+# ==========================================
+# لیگ‌ها
+# ==========================================
 
 COMPETITIONS = {
     "english-premier-league": "لیگ برتر انگلیس",
@@ -51,943 +62,767 @@ COMPETITIONS = {
     "uefa-europa-league": "لیگ اروپا",
     "uefa-europa-conference-league": "لیگ کنفرانس اروپا",
     "afc-champions-league-elite": "لیگ قهرمانان آسیا نخبگان",
-    "afc-champions-league-two": "لیگ قهرمانان آسیا ۲",
+    "afc-champions-league-two": "لیگ قهرمانان آسیا ۲"
 }
 
 
 # ==========================================
-# درخواست امن از API
+# ابزارهای عمومی
 # ==========================================
 
-def get_json(url):
-
-    for attempt in range(MAX_RETRIES):
-
-        try:
-            request = urllib.request.Request(
-                url,
-                headers={
-                    "User-Agent": "FootballGolran-TablesBot/1.0",
-                    "Accept": "application/json"
-                }
-            )
-
-            with urllib.request.urlopen(
-                request,
-                timeout=40
-            ) as response:
-
-                result = json.loads(
-                    response.read().decode("utf-8")
-                )
-
-            time.sleep(REQUEST_DELAY)
-
-            return result
-
-        except urllib.error.HTTPError as e:
-
-            if e.code == 429:
-
-                retry_after = e.headers.get("Retry-After")
-
-                try:
-                    wait = int(retry_after)
-                except (TypeError, ValueError):
-                    wait = 60 * (attempt + 1)
-
-                wait = min(max(wait, 30), 180)
-
-                print(
-                    f"محدودیت API؛ انتظار {wait} ثانیه"
-                )
-
-                if attempt < MAX_RETRIES - 1:
-                    time.sleep(wait)
-                    continue
-
-                print("تلاش مجدد تمام شد.")
-                return None
-
-            print("خطای HTTP:", e.code)
-            return None
-
-        except Exception as e:
-
-            print("خطای اتصال API:", e)
-
-            if attempt < MAX_RETRIES - 1:
-                time.sleep(10 * (attempt + 1))
-
-    return None
+def load_state():
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
 
 
-def api(endpoint, params):
-
-    url = (
-        API
-        + endpoint
-        + "?"
-        + urllib.parse.urlencode(params)
-    )
-
-    return get_json(url)
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
 
 
-# ==========================================
-# ابزارهای خواندن اطلاعات
-# ==========================================
+def text_value(value):
+    if value is None:
+        return ""
+    if isinstance(value, dict):
+        return str(
+            value.get("name")
+            or value.get("title")
+            or value.get("short_name")
+            or ""
+        )
+    return str(value)
 
-def get_value(row, names, default=""):
 
-    if not isinstance(row, dict):
+def first_value(data, keys, default=""):
+    if not isinstance(data, dict):
         return default
 
-    for name in names:
-
-        value = row.get(name)
-
+    for key in keys:
+        value = data.get(key)
         if value is not None and value != "":
             return value
 
     return default
 
 
-def team_name(value):
-
-    if isinstance(value, dict):
-
-        return str(
-            get_value(
-                value,
-                ["name", "title", "short_name"],
-                "-"
-            )
-        )
-
-    return str(value) if value else "-"
-
-
-def get_matches(data):
-
+def find_list(data, possible_keys):
     if isinstance(data, list):
         return data
 
     if not isinstance(data, dict):
         return []
 
-    keys = [
-        "fixtures",
-        "matches",
-        "data",
-        "results",
-        "مسابقات"
-    ]
-
-    for key in keys:
-
+    for key in possible_keys:
         value = data.get(key)
-
         if isinstance(value, list):
             return value
 
+    for value in data.values():
         if isinstance(value, dict):
-
-            result = get_matches(value)
-
+            result = find_list(value, possible_keys)
             if result:
                 return result
 
     return []
 
 
-def get_round(match):
-
-    return str(
-        get_value(
-            match,
-            [
-                "round",
-                "round_name",
-                "week",
-                "matchday",
-                "round_number",
-                "هفته",
-                "دور"
-            ],
-            ""
-        )
-    ).strip()
-
-
-def is_finished(match):
-
-    status = str(
-        get_value(
-            match,
-            ["status", "status_text", "state"],
-            ""
-        )
-    ).lower().strip()
-
-    finished_statuses = [
-        "finished",
-        "ft",
-        "aet",
-        "pen",
-        "after extra time",
-        "after penalties",
-        "full time",
-        "پایان یافته",
-        "پایان"
-    ]
-
-    return (
-        status in finished_statuses
-        or status.startswith("finished")
-    )
+def api(endpoint, params):
+    query = urllib.parse.urlencode(params)
+    return f"{API}/{endpoint}/?{query}"
 
 
 # ==========================================
-# ذخیره وضعیت انتشار
+# ارتباط با SportScore
 # ==========================================
 
-def load_state():
+def get_json(url):
+    headers = {
+        "User-Agent": "FootballGolran-TablesBot/2.0",
+        "Accept": "application/json"
+    }
 
-    try:
-
-        with open(
-            STATE_FILE,
-            "r",
-            encoding="utf-8"
-        ) as file:
-
-            return json.load(file)
-
-    except Exception:
-        return {}
-
-
-def save_state(state):
-
-    temporary = STATE_FILE + ".tmp"
-
-    with open(
-        temporary,
-        "w",
-        encoding="utf-8"
-    ) as file:
-
-        json.dump(
-            state,
-            file,
-            ensure_ascii=False,
-            indent=2
-        )
-
-    os.replace(temporary, STATE_FILE)
-
-
-# ==========================================
-# دریافت مسابقات هر لیگ
-# ==========================================
-
-def get_fixtures(slug):
-
-    matches = []
-
-    today = date.today()
-
-    # بررسی سه روز گذشته تا هفت روز آینده
-    for offset in range(-3, 8):
-
-        day = today + timedelta(days=offset)
-
+    for attempt in range(MAX_RETRIES):
         try:
-
-            data = api(
-                "/fixtures/",
-                {
-                    "sport": "football",
-                    "date": day.isoformat(),
-                    "competition": slug
-                }
+            request = urllib.request.Request(
+                url,
+                headers=headers
             )
 
-            if data is None:
+            with urllib.request.urlopen(
+                request,
+                timeout=40
+            ) as response:
+                raw = response.read().decode("utf-8")
+
+            time.sleep(REQUEST_DELAY)
+
+            return json.loads(raw)
+
+        except urllib.error.HTTPError as error:
+            print("خطای HTTP:", error.code, url)
+
+            if error.code == 429:
+                wait = min(30 * (attempt + 1), 120)
+                print(f"محدودیت درخواست؛ انتظار {wait} ثانیه")
+                time.sleep(wait)
                 continue
 
-            matches.extend(get_matches(data))
+            return None
 
-        except Exception as e:
+        except Exception as error:
+            print("خطای دریافت اطلاعات:", error)
 
-            print(
-                "خطای دریافت مسابقات:",
-                slug,
-                day,
-                e
-            )
+            if attempt < MAX_RETRIES - 1:
+                time.sleep(5)
 
-    unique = {}
-
-    for match in matches:
-
-        if not isinstance(match, dict):
-            continue
-
-        round_name = get_round(match)
-
-        if not round_name:
-            continue
-
-        home = team_name(
-            get_value(
-                match,
-                ["home", "home_team"],
-                "-"
-            )
-        )
-
-        away = team_name(
-            get_value(
-                match,
-                ["away", "away_team"],
-                "-"
-            )
-        )
-
-        match_time = str(
-            get_value(
-                match,
-                ["time", "date", "datetime"],
-                ""
-            )
-        )
-
-        key = (
-            round_name,
-            home,
-            away,
-            match_time
-        )
-
-        unique[key] = match
-
-    return list(unique.values())
+    return None
 
 
 # ==========================================
-# دریافت جدول رده‌بندی
+# خواندن مسابقات
 # ==========================================
 
-def get_standings(slug):
-
-    data = api(
-        "/standings/",
-        {
-            "sport": "football",
-            "slug": slug
-        }
-    )
-
+def get_matches(data):
     if not isinstance(data, dict):
         return []
 
-    tables = data.get("tables", [])
+    matches = data.get("matches")
 
-    rows = []
+    if isinstance(matches, list):
+        return matches
 
-    for table in tables:
+    for key in ("fixtures", "data", "results", "مسابقات"):
+        value = data.get(key)
 
-        if isinstance(table, dict):
+        if isinstance(value, list):
+            return value
 
-            table_rows = table.get("rows", [])
-
-            if isinstance(table_rows, list):
-                rows.extend(table_rows)
-
-    return rows
-
-
-# ==========================================
-# دریافت گلزنان و پاس گل
-# ==========================================
-
-def find_lists(obj):
-
-    found = []
-
-    if isinstance(obj, list):
-
-        if obj and all(
-            isinstance(x, dict) for x in obj
-        ):
-            found.append(obj)
-
-        for item in obj:
-            found.extend(find_lists(item))
-
-    elif isinstance(obj, dict):
-
-        for value in obj.values():
-            found.extend(find_lists(value))
-
-    return found
-
-
-def get_players(slug, stat):
-
-    data = api(
-        "/topscorers/",
-        {
-            "sport": "football",
-            "slug": slug,
-            "stat": stat
-        }
-    )
-
-    if data is None:
-        return []
-
-    candidates = find_lists(data)
-
-    for rows in candidates:
-
-        if any(
-            get_value(
-                row,
-                ["player", "name", "player_name"]
-            )
-            for row in rows
-        ):
-            return rows
+        if isinstance(value, dict):
+            result = get_matches(value)
+            if result:
+                return result
 
     return []
 
 
-# ==========================================
-# فارسی‌سازی متن
-# ==========================================
-
-def persian(text):
-
-    text = str(text)
-
-    try:
-
-        return get_display(
-            arabic_reshaper.reshape(text)
+def team_name(match, home=True):
+    if home:
+        keys = (
+            "home", "home_team", "home_name",
+            "home_team_name", "local_team",
+            "host", "خانه", "تیم_خانه",
+            "میزبان"
+        )
+    else:
+        keys = (
+            "away", "away_team", "away_name",
+            "away_team_name", "visitor",
+            "guest", "مهمان", "میهمان",
+            "خارج از خانه", "تیم_مهمان"
         )
 
-    except Exception:
+    return text_value(first_value(match, keys, "نامشخص"))
 
-        return text
+
+def get_match_date(match):
+    value = first_value(
+        match,
+        ("time", "date", "datetime", "زمان")
+    )
+
+    if not value:
+        return None
+
+    try:
+        parsed = datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+
+        return parsed.astimezone(timezone.utc).date()
+
+    except Exception:
+        return None
+
+
+def is_finished(match):
+    status = str(first_value(
+        match,
+        ("status", "status_text", "وضعیت"),
+        ""
+    )).lower()
+
+    finished_values = (
+        "finished", "ft", "aet", "pen",
+        "after extra time", "after penalties",
+        "full time", "پایان یافته", "پایان",
+        "تمام شده"
+    )
+
+    return any(value in status for value in finished_values)
+
+
+def get_round(match):
+    return text_value(first_value(
+        match,
+        (
+            "round", "round_name", "week",
+            "matchday", "round_number",
+            "هفته", "دور"
+        ),
+        ""
+    ))
+
+
+def get_fixtures(slug):
+    today = date.today()
+    all_matches = {}
+
+    # ۱۴ روز گذشته و ۷ روز آینده
+    for offset in range(-14, 8):
+        match_date = today + timedelta(days=offset)
+
+        url = api("fixtures", {
+            "sport": "football",
+            "date": match_date.isoformat(),
+            "competition": slug
+        })
+
+        data = get_json(url)
+
+        if not data:
+            continue
+
+        matches = get_matches(data)
+
+        for match in matches:
+            if not isinstance(match, dict):
+                continue
+
+            home = team_name(match, True)
+            away = team_name(match, False)
+
+            match_day = get_match_date(match) or match_date
+
+            identity = (
+                str(match.get("url", "")),
+                match_day.isoformat(),
+                home,
+                away
+            )
+
+            all_matches[identity] = match
+
+    return list(all_matches.values())
+
+
+# ==========================================
+# گروه‌بندی مسابقات
+# ==========================================
+
+def week_key(match):
+    match_day = get_match_date(match)
+
+    if not match_day:
+        return None
+
+    official_round = get_round(match)
+
+    if official_round:
+        return "round:" + official_round
+
+    year, week, _ = match_day.isocalendar()
+    return f"week:{year}-{week:02d}"
+
+
+def completed_weeks(matches):
+    groups = {}
+
+    for match in matches:
+        key = week_key(match)
+
+        if not key:
+            continue
+
+        groups.setdefault(key, []).append(match)
+
+    today = date.today()
+    ready = []
+
+    for key, games in groups.items():
+        dates = [
+            get_match_date(game)
+            for game in games
+            if get_match_date(game)
+        ]
+
+        if not dates:
+            continue
+
+        # هفته تقویمی باید تمام شده باشد.
+        if key.startswith("week:"):
+            last_day = max(dates)
+            if last_day >= today:
+                continue
+
+        # تمام مسابقات گروه باید پایان یافته باشند.
+        if all(is_finished(game) for game in games):
+            ready.append((key, games))
+
+    return ready
+
+
+# ==========================================
+# جدول رده‌بندی
+# ==========================================
+
+def get_standings(slug):
+    url = api("standings", {
+        "sport": "football",
+        "slug": slug
+    })
+
+    data = get_json(url)
+
+    if not data:
+        return []
+
+    return find_list(
+        data,
+        ("rows", "standings", "table", "teams", "data")
+    )
+
+
+# ==========================================
+# گلزنان و پاس‌گل‌ها
+# ==========================================
+
+def get_players(slug, stat):
+    url = api("topscorers", {
+        "sport": "football",
+        "slug": slug,
+        "stat": stat
+    })
+
+    data = get_json(url)
+
+    if not data:
+        return []
+
+    return find_list(
+        data,
+        (
+            "players", "topscorers",
+            "top_scorers", "rows",
+            "results", "data"
+        )
+    )
+
+
+# ==========================================
+# نمایش فارسی
+# ==========================================
+
+def rtl(value):
+    value = str(value)
+    try:
+        return get_display(arabic_reshaper.reshape(value))
+    except Exception:
+        return value
 
 
 def load_font(size):
-
     paths = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "DejaVuSans.ttf"
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     ]
 
     for path in paths:
-
         if os.path.exists(path):
-
-            return ImageFont.truetype(
-                path,
-                size
-            )
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
 
     return ImageFont.load_default()
 
 
+def draw_text(draw, xy, value, font, fill=TEXT_COLOR):
+    draw.text(
+        xy,
+        rtl(value),
+        font=font,
+        fill=fill,
+        direction="rtl"
+    )
+
+
 # ==========================================
-# ساخت تصویر جدول
+# ساخت تصویر
 # ==========================================
 
-def make_image(
-    title,
-    competition,
-    headers,
-    rows
-):
+def make_image(title, competition, headers, rows):
+    row_height = 75
+    header_height = 120
+    title_height = 130
 
-    width = 1400
-
-    row_height = 72
-    header_height = 115
-    title_height = 190
+    if not rows:
+        rows = [["اطلاعات موجود نیست"]]
 
     height = (
         title_height
         + header_height
-        + max(len(rows), 1) * row_height
-        + 100
+        + row_height * len(rows)
+        + 50
     )
 
     image = Image.new(
         "RGB",
-        (width, height),
-        "#101827"
+        (IMAGE_WIDTH, height),
+        BACKGROUND
     )
 
     draw = ImageDraw.Draw(image)
 
-    title_font = load_font(48)
+    title_font = load_font(42)
     header_font = load_font(27)
     row_font = load_font(25)
-    small_font = load_font(22)
 
-    draw.rounded_rectangle(
-        (25, 25, width - 25, height - 25),
-        radius=28,
-        outline="#D6A84B",
-        width=4
+    draw_text(
+        draw,
+        (IMAGE_WIDTH - 40, 30),
+        "⚽ فوتبال گلران",
+        title_font
     )
 
-    draw.text(
-        (width // 2, 65),
-        persian("فوتبال گلران"),
-        font=title_font,
-        fill="#F2C66D",
-        anchor="mm"
+    draw_text(
+        draw,
+        (IMAGE_WIDTH - 40, 85),
+        f"{competition} | {title}",
+        header_font
     )
 
-    draw.text(
-        (width // 2, 130),
-        persian(competition),
-        font=header_font,
-        fill="white",
-        anchor="mm"
-    )
+    y = title_height
 
-    draw.text(
-        (width // 2, 190),
-        persian(title),
-        font=header_font,
-        fill="#F2C66D",
-        anchor="mm"
-    )
-
-    top = title_height
-
-    draw.rounded_rectangle(
-        (45, top, width - 45, top + header_height),
-        radius=15,
-        fill="#26364D"
+    draw.rectangle(
+        (0, y, IMAGE_WIDTH, y + header_height),
+        fill=HEADER_COLOR
     )
 
     columns = len(headers)
-    col_width = (width - 100) // columns
+    column_width = IMAGE_WIDTH // columns
 
-    for i, heading in enumerate(headers):
+    for index, header in enumerate(headers):
+        x = IMAGE_WIDTH - (index + 1) * column_width + 20
 
-        x = width - 65 - i * col_width
-
-        draw.text(
-            (x, top + 55),
-            persian(heading),
-            font=header_font,
-            fill="#F2C66D",
-            anchor="rm"
+        draw_text(
+            draw,
+            (x, y + 40),
+            header,
+            header_font
         )
 
-    y = top + header_height
+    y += header_height
 
-    for index, row in enumerate(rows):
+    for row_index, row in enumerate(rows):
+        color = ALT_COLOR if row_index % 2 == 0 else BACKGROUND
 
-        if index % 2 == 0:
+        draw.rectangle(
+            (0, y, IMAGE_WIDTH, y + row_height),
+            fill=color
+        )
 
-            draw.rectangle(
-                (45, y, width - 45, y + row_height),
-                fill="#1B293B"
-            )
+        for index, value in enumerate(row):
+            x = IMAGE_WIDTH - (index + 1) * column_width + 20
 
-        for i, value in enumerate(row):
-
-            x = width - 65 - i * col_width
-
-            draw.text(
-                (x, y + 36),
-                persian(value),
-                font=row_font,
-                fill="white",
-                anchor="rm"
+            draw_text(
+                draw,
+                (x, y + 20),
+                value,
+                row_font
             )
 
         y += row_height
 
-    draw.text(
-        (width // 2, height - 55),
-        persian("Football Golran"),
-        font=small_font,
-        fill="#D6A84B",
-        anchor="mm"
-    )
-
     output = BytesIO()
-
-    image.save(
-        output,
-        format="PNG"
-    )
-
+    image.save(output, format="PNG")
     output.seek(0)
 
     return output
 
 
 # ==========================================
-# ارسال تصویر به تلگرام
+# آماده‌سازی جدول
+# ==========================================
+
+def standings_rows(items):
+    rows = []
+
+    for index, item in enumerate(items[:20], 1):
+        if not isinstance(item, dict):
+            continue
+
+        position = first_value(
+            item, ("position", "rank", "place", "رتبه"), index
+        )
+
+        name = text_value(first_value(
+            item,
+            ("team", "name", "team_name", "club", "تیم"),
+            "نامشخص"
+        ))
+
+        played = first_value(
+            item, ("played", "matches", "mp", "بازی"), "-"
+        )
+
+        won = first_value(
+            item, ("won", "wins", "w", "برد"), "-"
+        )
+
+        draw = first_value(
+            item, ("draw", "draws", "d", "مساوی"), "-"
+        )
+
+        lost = first_value(
+            item, ("lost", "losses", "l", "باخت"), "-"
+        )
+
+        points = first_value(
+            item, ("points", "pts", "امتیاز"), "-"
+        )
+
+        rows.append([
+            str(position),
+            name,
+            str(played),
+            str(won),
+            str(draw),
+            str(lost),
+            str(points)
+        ])
+
+    return rows
+
+
+def player_rows(items, stat):
+    rows = []
+
+    for index, item in enumerate(items[:20], 1):
+        if not isinstance(item, dict):
+            continue
+
+        name = text_value(first_value(
+            item,
+            ("player", "name", "player_name", "بازیکن"),
+            "نامشخص"
+        ))
+
+        team = text_value(first_value(
+            item,
+            ("team", "team_name", "club", "تیم"),
+            "-"
+        ))
+
+        if stat == "goals":
+            amount = first_value(
+                item,
+                ("goals", "goal", "total", "value", "گل"),
+                "-"
+            )
+        else:
+            amount = first_value(
+                item,
+                ("assists", "assist", "total", "value", "پاس_گل"),
+                "-"
+            )
+
+        rows.append([
+            str(index),
+            name,
+            team,
+            str(amount)
+        ])
+
+    return rows
+
+
+# ==========================================
+# ارسال عکس به تلگرام
 # ==========================================
 
 def send_photo(photo, caption):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
 
     boundary = "----FootballGolranBoundary"
 
-    body = BytesIO()
+    body = bytearray()
 
-    def add(value):
-        body.write(value.encode("utf-8"))
+    def add_field(name, value):
+        body.extend(
+            f"--{boundary}\r\n".encode()
+        )
+        body.extend(
+            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
+        )
+        body.extend(str(value).encode("utf-8"))
+        body.extend(b"\r\n")
 
-    add(f"--{boundary}\r\n")
-    add(
-        'Content-Disposition: form-data; '
-        'name="chat_id"\r\n\r\n'
+    add_field("chat_id", CHANNEL)
+    add_field("caption", caption)
+
+    body.extend(f"--{boundary}\r\n".encode())
+    body.extend(
+        b'Content-Disposition: form-data; name="photo"; filename="table.png"\r\n'
     )
-    add(CHANNEL + "\r\n")
-
-    add(f"--{boundary}\r\n")
-    add(
-        'Content-Disposition: form-data; '
-        'name="caption"\r\n\r\n'
-    )
-    add(caption + "\r\n")
-
-    add(f"--{boundary}\r\n")
-    add(
-        'Content-Disposition: form-data; '
-        'name="photo"; filename="table.png"\r\n'
-    )
-    add("Content-Type: image/png\r\n\r\n")
-
-    body.write(photo.getvalue())
-
-    add("\r\n")
-    add(f"--{boundary}--\r\n")
+    body.extend(b"Content-Type: image/png\r\n\r\n")
+    body.extend(photo.read())
+    body.extend(b"\r\n")
+    body.extend(f"--{boundary}--\r\n".encode())
 
     request = urllib.request.Request(
-        f"https://api.telegram.org/bot{TOKEN}/sendPhoto",
-        data=body.getvalue(),
+        url,
+        data=bytes(body),
         headers={
-            "Content-Type": (
-                f"multipart/form-data; boundary={boundary}"
-            )
+            "Content-Type": f"multipart/form-data; boundary={boundary}"
         }
     )
 
-    with urllib.request.urlopen(
-        request,
-        timeout=60
-    ) as response:
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode("utf-8"))
 
-        result = json.loads(
-            response.read().decode("utf-8")
-        )
+        if result.get("ok"):
+            print("تصویر با موفقیت منتشر شد.")
+            return True
 
-    if not result.get("ok"):
+        print("خطای تلگرام:", result)
+        return False
 
-        raise RuntimeError(
-            str(result)
-        )
+    except Exception as error:
+        print("خطا در ارسال تلگرام:", error)
+        return False
 
 
 # ==========================================
-# آماده‌سازی جدول‌ها
+# انتشار سه جدول
 # ==========================================
 
-def standings_rows(rows):
+def publish_week(slug, competition, week, state):
+    standings = get_standings(slug)
+    scorers = get_players(slug, "goals")
+    assists = get_players(slug, "assists")
 
-    result = []
+    jobs = [
+        {
+            "id": "standings",
+            "title": "جدول رده‌بندی",
+            "headers": [
+                "رتبه", "تیم", "بازی",
+                "برد", "مساوی", "باخت", "امتیاز"
+            ],
+            "rows": standings_rows(standings)
+        },
+        {
+            "id": "scorers",
+            "title": "برترین گلزنان",
+            "headers": ["رتبه", "بازیکن", "تیم", "گل"],
+            "rows": player_rows(scorers, "goals")
+        },
+        {
+            "id": "assists",
+            "title": "برترین پاس‌گل‌ها",
+            "headers": ["رتبه", "بازیکن", "تیم", "پاس‌گل"],
+            "rows": player_rows(assists, "assists")
+        }
+    ]
 
-    for r in rows:
+    for job in jobs:
+        key = f"{slug}|{week}|{job['id']}"
 
-        result.append([
-            str(get_value(r, ["pos", "rank"], "-")),
-            team_name(get_value(r, ["team", "name"], "-")),
-            str(get_value(r, ["p", "played"], "-")),
-            str(get_value(r, ["w", "wins"], "-")),
-            str(get_value(r, ["d", "draws"], "-")),
-            str(get_value(r, ["l", "losses"], "-")),
-            str(get_value(r, ["gf", "goals_for"], "-")),
-            str(get_value(r, ["ga", "goals_against"], "-")),
-            str(get_value(r, ["gd", "goal_difference"], "-")),
-            str(get_value(r, ["pts", "points"], "-"))
-        ])
-
-    return result
-
-
-def player_rows(rows, stat):
-
-    result = []
-
-    for r in rows:
-
-        player = get_value(
-            r,
-            ["player", "name", "player_name"],
-            ""
-        )
-
-        if isinstance(player, dict):
-            player = get_value(
-                player,
-                ["name"],
-                "-"
-            )
-
-        if not player:
+        if state.get(key):
+            print("قبلاً منتشر شده:", key)
             continue
 
-        if stat == "goals":
+        if not job["rows"]:
+            print("اطلاعات این بخش موجود نیست:", key)
+            continue
 
-            number = get_value(
-                r,
-                ["goals", "گل‌ها", "گل"],
-                "-"
-            )
+        photo = make_image(
+            job["title"],
+            competition,
+            job["headers"],
+            job["rows"]
+        )
 
-        else:
+        caption = (
+            f"⚽ {competition}\n"
+            f"📊 {job['title']}\n"
+            f"📢 فوتبال گلران\n"
+            f"منبع اطلاعات: SportScore"
+        )
 
-            number = get_value(
-                r,
-                [
-                    "assists",
-                    "پاس گل‌ها",
-                    "پاس‌گل‌ها",
-                    "پاس گل"
-                ],
-                "-"
-            )
+        if send_photo(photo, caption):
+            state[key] = True
+            save_state(state)
 
-        result.append([
-            str(get_value(r, ["rank", "pos"], "-")),
-            str(player),
-            team_name(
-                get_value(
-                    r,
-                    ["team", "team_name"],
-                    "-"
-                )
-            ),
-            str(number),
-            str(
-                get_value(
-                    r,
-                    ["matches", "games"],
-                    "-"
-                )
-            )
-        ])
-
-    return result
+        time.sleep(2)
 
 
 # ==========================================
-# اجرای اصلی ربات
+# اجرای اصلی
 # ==========================================
 
 def main():
-
     print("ربات جدول‌های فوتبال گلران شروع شد.")
 
     state = load_state()
 
-    for slug, competition_name in COMPETITIONS.items():
-
-        print("بررسی:", competition_name)
+    for slug, competition in COMPETITIONS.items():
+        print("--------------------------------")
+        print("بررسی:", competition)
 
         try:
+            matches = get_fixtures(slug)
 
-            fixtures = get_fixtures(slug)
+            print("تعداد مسابقات دریافت‌شده:", len(matches))
 
-            if not fixtures:
-
-                print(
-                    "مسابقه‌ای دریافت نشد:",
-                    competition_name
-                )
-
+            if not matches:
+                print("مسابقه‌ای دریافت نشد:", competition)
                 continue
 
-            rounds = {}
+            weeks = completed_weeks(matches)
 
-            for match in fixtures:
+            if not weeks:
+                print("هنوز هفته تکمیل‌شده‌ای پیدا نشد.")
+                continue
 
-                round_name = get_round(match)
-
-                if round_name:
-
-                    rounds.setdefault(
-                        round_name,
-                        []
-                    ).append(match)
-
-            for round_name, matches in rounds.items():
-
-                # تمام مسابقات برگشتی این دور باید تمام شده باشند
-                if not matches:
-                    continue
-
-                if not all(
-                    is_finished(match)
-                    for match in matches
-                ):
-
-                    print(
-                        "این دور هنوز تمام نشده:",
-                        competition_name,
-                        round_name
-                    )
-
-                    continue
-
-                base_key = (
-                    f"{date.today().year}|"
-                    f"{slug}|{round_name}"
+            for week, games in weeks:
+                print(
+                    "هفته تکمیل‌شده:",
+                    week,
+                    "| تعداد مسابقات:",
+                    len(games)
                 )
 
-                # دریافت آمار لیگ
-                standings = get_standings(slug)
-
-                scorers = get_players(
+                publish_week(
                     slug,
-                    "goals"
+                    competition,
+                    week,
+                    state
                 )
 
-                assists = get_players(
-                    slug,
-                    "assists"
-                )
-
-                jobs = [
-
-                    (
-                        "standings",
-                        "جدول رده‌بندی",
-                        [
-                            "رتبه",
-                            "تیم",
-                            "بازی",
-                            "برد",
-                            "مساوی",
-                            "باخت",
-                            "گل زده",
-                            "گل خورده",
-                            "تفاضل",
-                            "امتیاز"
-                        ],
-                        standings_rows(standings)
-                    ),
-
-                    (
-                        "scorers",
-                        "برترین گلزنان",
-                        [
-                            "رتبه",
-                            "بازیکن",
-                            "تیم",
-                            "گل",
-                            "بازی"
-                        ],
-                        player_rows(scorers, "goals")
-                    ),
-
-                    (
-                        "assists",
-                        "برترین پاس‌گل‌ها",
-                        [
-                            "رتبه",
-                            "بازیکن",
-                            "تیم",
-                            "پاس‌گل",
-                            "بازی"
-                        ],
-                        player_rows(assists, "assists")
-                    )
-
-                ]
-
-                for job_id, title, headers, rows in jobs:
-
-                    key = f"{base_key}|{job_id}"
-
-                    if state.get(key) == "sent":
-
-                        print(
-                            "قبلاً منتشر شده:",
-                            competition_name,
-                            title
-                        )
-
-                        continue
-
-                    if not rows:
-
-                        print(
-                            "اطلاعات موجود نیست:",
-                            competition_name,
-                            title
-                        )
-
-                        continue
-
-                    image = make_image(
-                        title + " - " + round_name,
-                        competition_name,
-                        headers,
-                        rows
-                    )
-
-                    caption = (
-                        f"⚽ {competition_name}\n"
-                        f"📊 {title}\n"
-                        f"🔢 دور: {round_name}\n\n"
-                        f"📢 فوتبال گلران\n"
-                        f"@FootballGolran"
-                    )
-
-                    send_photo(
-                        image,
-                        caption
-                    )
-
-                    state[key] = "sent"
-
-                    save_state(state)
-
-                    print(
-                        "منتشر شد:",
-                        competition_name,
-                        title,
-                        round_name
-                    )
-
-        except Exception as e:
-
-            print(
-                "خطا در رقابت:",
-                competition_name,
-                e
-            )
-
-            continue
+        except Exception as error:
+            print("خطا در لیگ:", competition, error)
 
     save_state(state)
 
+    print("--------------------------------")
     print("بررسی همه رقابت‌ها پایان یافت.")
 
 
