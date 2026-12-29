@@ -121,10 +121,6 @@ def format_news(item, now):
 def main():
     now = datetime.now(TZ)
 
-    if not 8 <= now.hour < 24:
-        print("زمان انتشار نیست.")
-        return
-
     print("شروع دریافت اخبار فوتبال...")
 
     published = load_published()
