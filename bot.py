@@ -1,10 +1,10 @@
+
 import os
 import json
 import re
 import html
 import hashlib
 import urllib.request
-import urllib.error
 import xml.etree.ElementTree as ET
 
 from datetime import datetime
@@ -60,8 +60,8 @@ def load_state():
             data.setdefault("last_slot", "")
             return data
 
-    except Exception:
-        pass
+    except Exception as error:
+        print("خطا در خواندن فایل وضعیت:", error)
 
     return {"published": [], "last_slot": ""}
 
@@ -80,7 +80,7 @@ def clean_text(value):
 def get_tag(element, name):
     for child in element:
         if child.tag.split("}")[-1].lower() == name.lower():
-            return child.text or ""
+            return "".join(child.itertext()) or ""
     return ""
 
 
@@ -104,17 +104,22 @@ def is_football(title, description):
 
 
 def make_id(title, link):
-    value = (title.strip().lower() + "|" + link.strip()).encode("utf-8")
+    value = (
+        title.strip().lower() + "|" + link.strip()
+    ).encode("utf-8")
+
     return hashlib.sha256(value).hexdigest()
 
 
 def read_feed(source):
     request = urllib.request.Request(
         source["url"],
-        headers={"User-Agent": "Mozilla/5.0 GulranFootballBot"}
+        headers={
+            "User-Agent": "Mozilla/5.0 GulranFootballBot"
+        }
     )
 
-    with urllib.request.urlopen(request, timeout=20) as response:
+    with urllib.request.urlopen(request, timeout=30) as response:
         content = response.read()
 
     root = ET.fromstring(content)
@@ -128,6 +133,7 @@ def read_feed(source):
 
         title = clean_text(get_tag(element, "title"))
         link = get_link(element)
+
         description = clean_text(
             get_tag(element, "description")
             or get_tag(element, "summary")
@@ -171,22 +177,33 @@ def send_message(article):
     request = urllib.request.Request(
         f"https://api.telegram.org/bot{TOKEN}/sendMessage",
         data=data,
-        headers={"Content-Type": "application/json"}
+        headers={
+            "Content-Type": "application/json"
+        }
     )
 
     with urllib.request.urlopen(request, timeout=30) as response:
-        result = json.loads(response.read().decode("utf-8"))
+        result = json.loads(
+            response.read().decode("utf-8")
+        )
 
     if not result.get("ok"):
-        raise Exception("Telegram ارسال پیام را تأیید نکرد.")
+        raise Exception(
+            "Telegram ارسال پیام را تأیید نکرد."
+        )
 
-    print("خبر با موفقیت منتشر شد:", article["title"])
+    print(
+        "خبر با موفقیت منتشر شد:",
+        article["title"]
+    )
 
 
 def main():
     now = datetime.now(TZ)
 
-    # بازه انتشار: 07:00 تا قبل از 03:00 بامداد
+    print("زمان افغانستان:", now.strftime("%Y-%m-%d %H:%M:%S"))
+
+    # زمان انتشار: 07:00 صبح تا قبل از 03:00 بامداد
     elapsed = now.hour * 60 + now.minute - 420
 
     if elapsed < 0:
@@ -199,33 +216,48 @@ def main():
 
     # هر 25 دقیقه یک نوبت
     slot_number = elapsed // 25
-    minute_in_slot = elapsed % 25
-
-    if slot_number >= 48 or minute_in_slot >= 5:
-        print("فعلاً نوبت انتشار نیست.")
-        return
-
-    slot_id = now.strftime("%Y-%m-%d") + "-" + str(slot_number)
+    slot_id = (
+        now.strftime("%Y-%m-%d")
+        + "-"
+        + str(slot_number)
+    )
 
     state = load_state()
 
     if state.get("last_slot") == slot_id:
-        print("این نوبت قبلاً اجرا شده است.")
+        print("این نوبت قبلاً خبر منتشر کرده است.")
         return
 
     published = set(state.get("published", []))
     candidates = []
 
+    # دریافت خبرها از تمام منابع
     for source in SOURCES:
         try:
             articles = read_feed(source)
-            print(source["name"], "خبرهای پیدا شده:", len(articles))
-            candidates.extend(articles)
-        except Exception as error:
-            print("خطا در منبع", source["name"], ":", error)
 
+            print(
+                source["name"],
+                "خبرهای فوتبالی:",
+                len(articles)
+            )
+
+            candidates.extend(articles)
+
+        except Exception as error:
+            print(
+                "خطا در منبع",
+                source["name"],
+                ":",
+                error
+            )
+
+    # انتشار فقط یک خبر تازه در هر نوبت
     for article in candidates:
-        article_id = make_id(article["title"], article["link"])
+        article_id = make_id(
+            article["title"],
+            article["link"]
+        )
 
         if article_id in published:
             continue
@@ -235,9 +267,12 @@ def main():
 
             state["published"].append(article_id)
             state["published"] = state["published"][-5000:]
+
             state["last_slot"] = slot_id
+
             save_state(state)
 
+            print("نوبت انتشار با موفقیت تکمیل شد.")
             return
 
         except Exception as error:
