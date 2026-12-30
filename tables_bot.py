@@ -2,36 +2,32 @@
 import os
 import re
 import json
-import html
 import logging
-from urllib.parse import urljoin, urlparse
-
 import requests
+
 from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlparse
 
 
 # =====================================================
 # تنظیمات اصلی
 # =====================================================
 
-BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHANNEL = "@FootballGolran"
 
-SPORTS_URL = "https://sputnik.af/sport/"
-SITE_NAME = "اسپوتنیک افغانستان"
+SITE_URL = "https://persianasports.com/"
+HISTORY_FILE = "tables_published.json"
 
-STATE_FILE = "tables_published.json"
+TELEGRAM_API = f"https://api.telegram.org/bot{TOKEN}"
 
-MAX_POSTS_PER_RUN = 3
-MAX_HISTORY = 2000
+MAX_POSTS_PER_RUN = 6
 
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
-    ),
-    "Accept-Language": "fa,en-US;q=0.9,en;q=0.8",
+        "AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+    )
 }
 
 logging.basicConfig(
@@ -44,531 +40,476 @@ session.headers.update(HEADERS)
 
 
 # =====================================================
-# دریافت صفحات سایت
+# تاریخچه خبرها
 # =====================================================
 
-def get_page(url):
-    response = session.get(url, timeout=35)
-    response.raise_for_status()
-
-    response.encoding = response.apparent_encoding or "utf-8"
-
-    return BeautifulSoup(response.text, "html.parser")
-
-
-# =====================================================
-# ذخیره تاریخچه خبرها
-# =====================================================
-
-def load_state():
-    if not os.path.exists(STATE_FILE):
-        return {
-            "initialized": False,
-            "seen": []
-        }
+def load_history():
+    if not os.path.exists(HISTORY_FILE):
+        return {"seen": []}
 
     try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            state = json.load(f)
+        with open(HISTORY_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
 
-        if not isinstance(state, dict):
-            raise ValueError("Invalid state file")
-
-        state.setdefault("initialized", False)
-        state.setdefault("seen", [])
-
-        return state
+        if isinstance(data, dict):
+            data.setdefault("seen", [])
+            return data
 
     except Exception as error:
-        logging.error("Cannot read state: %s", error)
+        logging.warning("History error: %s", error)
 
-        return {
-            "initialized": False,
-            "seen": []
-        }
+    return {"seen": []}
 
 
-def save_state(state):
-    state["seen"] = list(
-        dict.fromkeys(state["seen"])
-    )[-MAX_HISTORY:]
-
-    temp_file = STATE_FILE + ".tmp"
-
-    with open(temp_file, "w", encoding="utf-8") as f:
+def save_history(history):
+    with open(HISTORY_FILE, "w", encoding="utf-8") as file:
         json.dump(
-            state,
-            f,
+            history,
+            file,
             ensure_ascii=False,
             indent=2
         )
 
-    os.replace(temp_file, STATE_FILE)
-
 
 # =====================================================
-# تشخیص لینک خبر
+# بررسی آدرس خبر
 # =====================================================
 
-def is_article_url(url):
+def is_news_url(url):
     parsed = urlparse(url)
 
     host = parsed.netloc.lower()
 
-    if host and not (
-        host == "sputnik.af"
-        or host.endswith(".sputnik.af")
+    if host and host not in (
+        "persianasports.com",
+        "www.persianasports.com"
     ):
         return False
 
-    path = parsed.path
+    path = parsed.path.rstrip("/")
 
-    # ساختار لینک خبر اسپوتنیک:
-    # /20220831/title-11881454.html
-
-    pattern = r"/\d{8}/.+-\d+\.html$"
-
-    return bool(re.search(pattern, path))
+    return bool(
+        re.match(r"^/news/[^/]+$", path)
+    )
 
 
-def get_articles():
-    logging.info("Reading Sputnik sports page")
+# =====================================================
+# دریافت لینک خبرها از صفحه اصلی
+# =====================================================
 
-    soup = get_page(SPORTS_URL)
+def get_news_links():
+    logging.info("Reading Persiana Sports website")
 
-    articles = []
+    response = session.get(
+        SITE_URL,
+        timeout=40
+    )
+
+    response.raise_for_status()
+
+    soup = BeautifulSoup(
+        response.text,
+        "html.parser"
+    )
+
+    links = []
     found = set()
 
-    for link in soup.select("a[href]"):
+    for element in soup.find_all("a", href=True):
+        url = urljoin(
+            SITE_URL,
+            element["href"]
+        )
 
-        href = link.get("href", "").strip()
-
-        if not href:
+        if not is_news_url(url):
             continue
 
-        url = urljoin(SPORTS_URL, href)
-
-        url = url.split("#")[0].split("?")[0]
-
-        if not is_article_url(url):
-            continue
+        # حذف بخش‌های اضافی آدرس
+        url = url.split("#")[0].split("?")[0].rstrip("/")
 
         if url in found:
             continue
 
-        title = link.get_text(" ", strip=True)
-
-        if not title or len(title) < 5:
-            continue
-
         found.add(url)
+        links.append(url)
 
-        articles.append({
-            "url": url,
-            "title": title
-        })
-
-    logging.info("Found %s article links", len(articles))
-
-    return articles
-
-
-# =====================================================
-# پاک‌سازی متن
-# =====================================================
-
-def clean_text(text):
-    text = html.unescape(text or "")
-    text = re.sub(r"\s+", " ", text)
-
-    return text.strip()
-
-
-# =====================================================
-# دریافت جزئیات خبر
-# =====================================================
-
-def get_article_details(article_url, fallback_title):
-
-    logging.info("Reading article: %s", article_url)
-
-    soup = get_page(article_url)
-
-    # عنوان خبر
-    title = fallback_title
-
-    title_tag = soup.select_one("h1")
-
-    if title_tag:
-        extracted_title = clean_text(
-            title_tag.get_text(" ", strip=True)
-        )
-
-        if extracted_title:
-            title = extracted_title
-
-    # توضیحات خبر
-    description = ""
-
-    meta_description = soup.select_one(
-        'meta[property="og:description"]'
+    logging.info(
+        "Found %s news links",
+        len(links)
     )
 
-    if not meta_description:
-        meta_description = soup.select_one(
-            'meta[name="description"]'
-        )
+    return links
 
-    if meta_description:
-        description = clean_text(
-            meta_description.get("content", "")
-        )
 
-    # متن اصلی خبر
-    paragraphs = []
+# =====================================================
+# دریافت تصویر خبر
+# =====================================================
 
+def get_image(soup):
     selectors = [
-        "article p",
-        ".article__text p",
-        ".article__body p",
-        ".article p",
-        "main p",
+        'meta[property="og:image"]',
+        'meta[name="twitter:image"]'
     ]
 
     for selector in selectors:
+        element = soup.select_one(selector)
 
-        for paragraph in soup.select(selector):
-
-            text = clean_text(
-                paragraph.get_text(" ", strip=True)
+        if element and element.get("content"):
+            image_url = urljoin(
+                SITE_URL,
+                element["content"]
             )
 
-            if len(text) > 35 and text not in paragraphs:
+            if image_url.startswith("https://"):
+                return image_url
+
+    image_selectors = [
+        "article img",
+        ".article-content img",
+        ".news-content img",
+        "main img"
+    ]
+
+    for selector in image_selectors:
+        image = soup.select_one(selector)
+
+        if not image:
+            continue
+
+        image_url = (
+            image.get("src")
+            or image.get("data-src")
+            or image.get("data-lazy-src")
+        )
+
+        if image_url:
+            image_url = urljoin(
+                SITE_URL,
+                image_url
+            )
+
+            if image_url.startswith("https://"):
+                return image_url
+
+    return None
+
+
+# =====================================================
+# دریافت متن و جزئیات خبر
+# =====================================================
+
+def get_news_details(url):
+    logging.info("Reading article: %s", url)
+
+    response = session.get(
+        url,
+        timeout=40
+    )
+
+    response.raise_for_status()
+
+    soup = BeautifulSoup(
+        response.text,
+        "html.parser"
+    )
+
+    # عنوان خبر
+    title = ""
+
+    for selector in [
+        "article h1",
+        "main h1",
+        "h1",
+        'meta[property="og:title"]',
+        "title"
+    ]:
+        element = soup.select_one(selector)
+
+        if not element:
+            continue
+
+        title = (
+            element.get("content")
+            or element.get_text(" ", strip=True)
+        )
+
+        if title:
+            break
+
+    if not title:
+        title = "خبر جدید پرشیانا اسپرت"
+
+    # متن خبر
+    paragraphs = []
+
+    content_selectors = [
+        "article p",
+        ".article-content p",
+        ".news-content p",
+        "main p"
+    ]
+
+    for selector in content_selectors:
+        elements = soup.select(selector)
+
+        if not elements:
+            continue
+
+        for paragraph in elements:
+            text = paragraph.get_text(
+                " ",
+                strip=True
+            )
+
+            if len(text) > 25 and text not in paragraphs:
                 paragraphs.append(text)
 
         if paragraphs:
             break
 
-    if description:
-        summary = description
-
-    elif paragraphs:
-        summary = " ".join(paragraphs[:3])
-
-    else:
-        summary = (
-            "برای خواندن جزئیات کامل این خبر، "
-            "لینک مطلب اصلی را باز کنید."
+    # توضیحات صفحه در صورت نبود متن
+    if not paragraphs:
+        description = soup.select_one(
+            'meta[name="description"]'
         )
 
-    # کوتاه کردن متن برای کپشن تلگرام
-    summary = summary[:550].strip()
+        if description:
+            value = description.get("content", "").strip()
 
-    # عکس خبر
-    image_url = None
+            if value:
+                paragraphs.append(value)
 
-    image_meta = soup.select_one(
-        'meta[property="og:image"]'
-    )
+    body = "\n\n".join(paragraphs)
 
-    if not image_meta:
-        image_meta = soup.select_one(
-            'meta[name="twitter:image"]'
-        )
-
-    if image_meta:
-        image_url = image_meta.get("content")
-
-    if not image_url:
-
-        image = soup.select_one(
-            "article img, main img"
-        )
-
-        if image:
-            image_url = (
-                image.get("src")
-                or image.get("data-src")
-                or image.get("data-original")
-            )
-
-    if image_url:
-        image_url = urljoin(article_url, image_url)
+    image = get_image(soup)
 
     return {
-        "title": title,
-        "summary": summary,
-        "image": image_url,
-        "url": article_url
+        "title": title.strip(),
+        "body": body.strip(),
+        "image": image,
+        "url": url
     }
 
 
 # =====================================================
-# ارسال درخواست به تلگرام
+# تقسیم متن برای ارسال به تلگرام
 # =====================================================
 
-def telegram_request(method, data=None):
+def split_text(text, limit=4000):
+    chunks = []
 
-    url = (
-        f"https://api.telegram.org/bot"
-        f"{BOT_TOKEN}/{method}"
-    )
+    while len(text) > limit:
+        position = text.rfind("\n", 0, limit)
 
-    response = requests.post(
-        url,
-        data=data,
-        timeout=60
-    )
+        if position < 1:
+            position = limit
 
-    response.raise_for_status()
+        chunks.append(text[:position].strip())
+        text = text[position:].strip()
 
-    result = response.json()
+    if text:
+        chunks.append(text)
 
-    if not result.get("ok"):
-        raise RuntimeError(
-            result.get("description", "Telegram error")
+    return chunks
+
+
+# =====================================================
+# ارسال پیام متنی
+# =====================================================
+
+def send_message(text):
+    chunks = split_text(text)
+
+    for chunk in chunks:
+        response = session.post(
+            f"{TELEGRAM_API}/sendMessage",
+            data={
+                "chat_id": CHANNEL,
+                "text": chunk,
+                "disable_web_page_preview": True
+            },
+            timeout=40
         )
 
-    return result
+        result = response.json()
+
+        if not result.get("ok"):
+            logging.error(
+                "Telegram message error: %s",
+                result
+            )
+            return False
+
+    return True
 
 
 # =====================================================
-# ساخت متن پست
+# ارسال خبر همراه عکس
 # =====================================================
 
-def make_caption(article):
+def publish_news(news):
+    title = news["title"].strip()
+    body = news["body"].strip()
+    source = news["url"]
 
-    title = html.escape(article["title"])
-    summary = html.escape(article["summary"])
-    url = html.escape(article["url"], quote=True)
-
-    caption = (
-        f"⚽ <b>{title}</b>\n\n"
-        f"{summary}\n\n"
-        f"📰 منبع: {SITE_NAME}\n"
-        f'🔗 <a href="{url}">متن کامل خبر</a>\n\n'
-        f"📢 @FootballGolran"
+    full_text = (
+        f"{title}\n\n"
+        f"{body}\n\n"
+        f"منبع: {source}"
     )
 
-    # محدودیت کپشن عکس تلگرام
-    return caption[:1000]
+    image_url = news.get("image")
 
-
-# =====================================================
-# ارسال عکس یا متن خبر
-# =====================================================
-
-def send_article(article):
-
-    caption = make_caption(article)
-
-    image_url = article.get("image")
-
-    # ارسال عکس
     if image_url:
-
         try:
-            response = session.get(
+            image_response = session.get(
                 image_url,
-                timeout=30
+                timeout=40
             )
 
-            response.raise_for_status()
+            image_response.raise_for_status()
 
-            content_type = response.headers.get(
-                "Content-Type", ""
-            )
+            # محدودیت کپشن تلگرام
+            caption = full_text[:1000]
 
-            if not content_type.startswith("image/"):
-                raise ValueError("URL is not an image")
-
-            result = telegram_request(
-                "sendPhoto",
+            response = session.post(
+                f"{TELEGRAM_API}/sendPhoto",
                 data={
                     "chat_id": CHANNEL,
-                    "caption": caption,
-                    "parse_mode": "HTML",
-                    "photo": image_url,
-                }
+                    "caption": caption
+                },
+                files={
+                    "photo": (
+                        "persiana.jpg",
+                        image_response.content,
+                        "image/jpeg"
+                    )
+                },
+                timeout=60
             )
 
-            logging.info(
-                "Photo published: %s",
-                article["title"]
-            )
+            result = response.json()
 
-            return True
+            if result.get("ok"):
+                logging.info("Photo sent successfully")
 
-        except Exception as error:
+                remaining_text = full_text[1000:].strip()
+
+                if remaining_text:
+                    return send_message(remaining_text)
+
+                return True
 
             logging.warning(
-                "Photo failed: %s",
+                "Photo sending failed: %s",
+                result
+            )
+
+        except Exception as error:
+            logging.warning(
+                "Image error: %s",
                 error
             )
 
-    # ارسال متن در صورت نبود عکس
-    try:
-
-        telegram_request(
-            "sendMessage",
-            data={
-                "chat_id": CHANNEL,
-                "text": caption,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": False,
-            }
-        )
-
-        logging.info(
-            "Text published: %s",
-            article["title"]
-        )
-
-        return True
-
-    except Exception as error:
-
-        logging.error(
-            "Telegram send failed: %s",
-            error
-        )
-
-        return False
+    # اگر عکس وجود نداشت یا ارسال عکس موفق نبود
+    return send_message(full_text)
 
 
 # =====================================================
-# اجرای اصلی
+# اجرای اصلی ربات
 # =====================================================
 
 def main():
+    history = load_history()
 
-    logging.info("Starting Football Golran Bot")
+    seen = set(history["seen"])
 
-    state = load_state()
+    links = get_news_links()
 
-    # دریافت خبرها
-    try:
-        articles = get_articles()
-
-    except Exception as error:
-
-        logging.exception(
-            "Cannot read Sputnik website: %s",
-            error
-        )
-
-        return
-
-    if not articles:
-
+    if not links:
         logging.warning(
-            "No article links found. History unchanged."
+            "No news links found on website"
         )
-
         return
 
-    seen = set(state["seen"])
-
-    # اجرای نخست
-    if not state["initialized"]:
-
-        logging.info(
-            "First run: initializing news history"
-        )
-
-        selected = articles[:MAX_POSTS_PER_RUN]
-
-        successful = set()
-
-        # انتشار خبرهای تازه‌تر به ترتیب زمانی
-        for item in reversed(selected):
-
-            try:
-
-                details = get_article_details(
-                    item["url"],
-                    item["title"]
-                )
-
-                if send_article(details):
-                    successful.add(item["url"])
-
-            except Exception:
-
-                logging.exception(
-                    "First run article failed"
-                )
-
-        # لینک‌های قدیمی‌تر صفحه را دیده‌شده ثبت می‌کنیم
-        for item in articles[MAX_POSTS_PER_RUN:]:
-            seen.add(item["url"])
-
-        for url in successful:
-            seen.add(url)
-
-        state["initialized"] = True
-        state["seen"] = list(seen)
-
-        save_state(state)
-
-        logging.info("First run completed")
-
-        return
-
-    # پیدا کردن خبرهای جدید
-    new_articles = [
-        item
-        for item in articles
-        if item["url"] not in seen
+    new_links = [
+        link for link in links
+        if link not in seen
     ]
 
-    if not new_articles:
-
-        logging.info("No new articles")
-
+    if not new_links:
+        logging.info("No new news found")
         return
 
+    first_run = len(seen) == 0
+
     logging.info(
-        "Found %s new articles",
-        len(new_articles)
+        "Found %s new news",
+        len(new_links)
     )
 
-    # حداکثر سه خبر در هر اجرا
-    selected = new_articles[:MAX_POSTS_PER_RUN]
+    # حداکثر ۶ خبر در هر اجرا
+    selected = new_links[:MAX_POSTS_PER_RUN]
 
-    # انتشار از قدیمی‌تر به جدیدتر
-    for item in reversed(selected):
+    # انتشار از قدیمی به جدید
+    selected.reverse()
 
+    published = 0
+
+    for url in selected:
         try:
+            news = get_news_details(url)
 
-            details = get_article_details(
-                item["url"],
-                item["title"]
-            )
+            if not news["body"]:
+                logging.warning(
+                    "Article has no readable text: %s",
+                    url
+                )
+                continue
 
-            success = send_article(details)
+            success = publish_news(news)
 
             if success:
+                seen.add(url)
+                published += 1
 
-                seen.add(item["url"])
+                logging.info(
+                    "Published: %s",
+                    news["title"]
+                )
 
-                state["seen"] = list(seen)
-
-                save_state(state)
+            else:
+                logging.error(
+                    "Publishing failed: %s",
+                    url
+                )
 
         except Exception:
-
             logging.exception(
                 "Error processing article: %s",
-                item["url"]
+                url
             )
 
-    logging.info("Bot finished successfully")
+    # در اولین اجرا، خبرهای قدیمی‌تر از شش خبر انتخاب‌شده
+    # به عنوان دیده‌شده ثبت می‌شوند.
+    if first_run:
+        for url in new_links[MAX_POSTS_PER_RUN:]:
+            seen.add(url)
 
+    history["seen"] = list(seen)[-5000:]
 
-# =====================================================
-# شروع ربات
-# =====================================================
+    save_history(history)
+
+    logging.info(
+        "Finished. Published %s news",
+        published
+    )
+
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+
+    except Exception:
+        logging.exception("Bot execution failed")
+        raise
