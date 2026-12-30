@@ -459,12 +459,12 @@ def get_round(match):
 
 
 def get_fixtures(slug):
-    today = date.today()
+    """فقط مسابقات دیروز و امروز را می‌گیرد تا نتیجه‌ها زود منتشر شوند."""
+    today = datetime.now(timezone.utc).date()
     all_matches = {}
 
-    for offset in range(-14, 8):
+    for offset in (-1, 0):
         match_date = today + timedelta(days=offset)
-
         url = api(
             "fixtures",
             {
@@ -473,7 +473,6 @@ def get_fixtures(slug):
                 "competition": slug
             }
         )
-
         data = get_json(url)
         if not data:
             continue
@@ -481,18 +480,10 @@ def get_fixtures(slug):
         for match in get_matches(data):
             if not isinstance(match, dict):
                 continue
-
-            home = team_name(match, True)
-            away = team_name(match, False)
-            match_day = get_match_date(match) or match_date
-
-            identity = (
-                str(match.get("url", "")),
-                match_day.isoformat(),
-                home,
-                away
-            )
-
+            identity = str(first_value(
+                match, ("id", "match_id", "fixture_id", "url"),
+                f"{match_date}-{team_name(match, True)}-{team_name(match, False)}"
+            ))
             all_matches[identity] = match
 
     return list(all_matches.values())
@@ -1082,55 +1073,99 @@ def publish_week(slug, competition, week, state):
 # اجرای اصلی
 # =========================================================
 
-def main():
-    print("ربات جدول‌های فوتبال گلران شروع شد.")
+def score_value(match, home=True):
+    """خواندن نتیجه از چند ساختار معمول پاسخ API."""
+    keys = (
+        ("home_score", "home_goals", "score_home", "local_score", "homeTeamScore", "نتیجه_میزبان")
+        if home else
+        ("away_score", "away_goals", "score_away", "visitor_score", "awayTeamScore", "نتیجه_مهمان")
+    )
+    value = first_value(match, keys, None)
 
-    state = load_state()
-    competitions = list(COMPETITIONS.items())
-    total = len(competitions)
-    batch_size = 3
+    score = match.get("score") if isinstance(match, dict) else None
+    if value is None and isinstance(score, dict):
+        side_keys = ("home", "home_score", "local") if home else ("away", "away_score", "visitor")
+        value = first_value(score, side_keys, None)
 
-    # هر اجرای ساعتی، سه لیگ بعدی را از فهرست انتخاب می‌کند.
-    now_utc = datetime.now(timezone.utc)
-    hour_key = now_utc.strftime("%Y-%m-%d-%H")
+    if isinstance(value, dict):
+        value = first_value(value, ("current", "total", "goals", "score", "value"), None)
 
-    if state.get("last_rotation_hour") == hour_key:
-        print("این ساعت قبلاً اجرا شده؛ برای جلوگیری از پست تکراری توقف می‌کنیم.")
-        return
+    return value
 
-    try:
-        start_index = int(state.get("rotation_index", 0)) % total
-    except (TypeError, ValueError):
-        start_index = 0
 
-    selected = [
-        competitions[(start_index + offset) % total]
-        for offset in range(min(batch_size, total))
-    ]
+def match_identity(match, slug):
+    raw_id = first_value(match, ("id", "match_id", "fixture_id", "url"), "")
+    if raw_id:
+        return f"{slug}|{raw_id}"
+    day = str(first_value(match, ("time", "date", "datetime"), ""))
+    return f"{slug}|{day}|{team_name(match, True)}|{team_name(match, False)}"
 
-    print(
-        f"بسته این ساعت: لیگ‌های {start_index + 1} تا "
-        f"{((start_index + batch_size - 1) % total) + 1} از مجموع {total} لیگ"
+
+def send_result(match, competition):
+    home = translate_team(team_name(match, True))
+    away = translate_team(team_name(match, False))
+    home_score = score_value(match, True)
+    away_score = score_value(match, False)
+
+    if home_score is None or away_score is None:
+        print("نتیجه مسابقه در پاسخ API پیدا نشد:", home, "-", away)
+        return False
+
+    match_day = first_value(match, ("time", "date", "datetime", "match_date"), "")
+    text = (
+        f"⚽ نتیجه نهایی مسابقه\n\n"
+        f"🏆 {competition}\n\n"
+        f"🔵 {home}  {home_score} - {away_score}  {away}\n\n"
+        f"📅 {match_day}\n"
+        f"📢 فوتبال گلران\n"
+        f"منبع: https://sportscore.com"
     )
 
-    for slug, competition in selected:
-        print("--------------------------------")
-        print("انتشار اطلاعات تازه:", competition)
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    payload = urllib.parse.urlencode({"chat_id": CHANNEL, "text": text}).encode("utf-8")
+    request = urllib.request.Request(url, data=payload, method="POST")
 
+    try:
+        with urllib.request.urlopen(request, timeout=40) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("ok"):
+            print("نتیجه منتشر شد:", home, home_score, "-", away_score, away)
+            return True
+        print("خطای تلگرام:", result)
+    except Exception as error:
+        print("خطا در ارسال نتیجه:", error)
+    return False
+
+
+def main():
+    print("ربات نتایج فوتبال گلران شروع شد.")
+    state = load_state()
+    published_count = 0
+
+    # هر ساعت تمام ۲۵ لیگ بررسی می‌شوند؛ فقط بازی‌های تمام‌شده و منتشرنشده.
+    for slug, competition in COMPETITIONS.items():
+        print("بررسی لیگ:", competition)
         try:
-            # برای هر لیگ، آخرین جدول رده‌بندی، گلزنان و پاس‌گل‌ها ارسال می‌شود.
-            # hour_key باعث می‌شود در اجرای بعدی همان لیگ دوباره قابل انتشار باشد.
-            publish_week(slug, competition, "hour:" + hour_key, state)
+            matches = get_fixtures(slug)
+            for match in matches:
+                if not isinstance(match, dict) or not is_finished(match):
+                    continue
+
+                key = match_identity(match, slug)
+                if state.get(key):
+                    continue
+
+                if send_result(match, competition):
+                    state[key] = True
+                    save_state(state)
+                    published_count += 1
+                    time.sleep(2)
+
         except Exception as error:
-            print("خطا در لیگ:", competition, error)
+            print("خطا در بررسی لیگ:", competition, error)
 
-    # چرخش سه‌تایی؛ با ۲۵ لیگ، کل فهرست در حدود ۹ ساعت پوشش داده می‌شود.
-    state["rotation_index"] = (start_index + batch_size) % total
-    state["last_rotation_hour"] = hour_key
-    save_state(state)
-
-    print("--------------------------------")
-    print("انتشار سه لیگ این ساعت پایان یافت.")
+    print("تعداد نتایج تازه منتشرشده:", published_count)
+    print("بررسی نتایج پایان یافت.")
 
 
 if __name__ == "__main__":
