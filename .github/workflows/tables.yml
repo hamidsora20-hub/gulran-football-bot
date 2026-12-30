@@ -1,49 +1,45 @@
-name: Football Golran Tables Bot
+
+name: Football Golran Bot
 
 on:
-  workflow_dispatch:
   schedule:
-    # هر ساعت یک‌بار؛ GitHub Actions از UTC استفاده می‌کند.
     - cron: "0 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: football-golran-tables
-  cancel-in-progress: false
-
 jobs:
-  tables:
+  run-bot:
     runs-on: ubuntu-latest
 
     steps:
-      - name: دریافت پروژه
+      - name: دریافت کدها
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: نصب Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: نصب فونت و کتابخانه‌ها
+      - name: نصب کتابخانه‌ها
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-dejavu-core fonts-noto-core
-          python -m pip install --upgrade pip
-          pip install Pillow arabic-reshaper python-bidi
+          sudo apt-get install -y fonts-noto-core
+          pip install Pillow
 
-      - name: اجرای ربات جدول‌ها
+      - name: اجرای ربات
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        run: python tables_bot.py
-
-      - name: ذخیره وضعیت انتشار و نوبت لیگ‌ها
         run: |
-          git config user.name "Football Golran Bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add tables_published.json
-          git diff --cached --quiet || git commit -m "Update football tables rotation"
-          git push
+          python tables.py
+
+      - name: ذخیره وضعیت انتشار
+        run: |
+          if [ -f tables_published.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add tables_published.json
+            git diff --cached --quiet || git commit -m "Save bot publication state"
+            git push
+          fi
