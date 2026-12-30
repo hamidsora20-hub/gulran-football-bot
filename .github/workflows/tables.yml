@@ -4,13 +4,14 @@ name: Football Golran News Bot
 on:
   schedule:
     - cron: "*/30 * * * *"
+
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: football-golran-news-bot
+  group: football-golran-news
   cancel-in-progress: false
 
 jobs:
@@ -18,17 +19,17 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Get repository
         uses: actions/checkout@v4
         with:
           ref: main
 
-      - name: Setup Python
+      - name: Install Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install requirements
         run: |
           python -m pip install --upgrade pip
           pip install requests beautifulsoup4 feedparser
@@ -36,22 +37,20 @@ jobs:
       - name: Run Football Golran News Bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        run: python tables_bot.py
+        run: |
+          python tables_bot.py
 
       - name: Save published news history
-        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if [ -f tables_published.json ]; then
-            git add tables_published.json
-          fi
+          git add tables_published.json
 
           if ! git diff --cached --quiet; then
             git commit -m "Update football news history"
             git pull --rebase origin main
-            git push origin main
+            git push origin HEAD:main
           else
             echo "No history changes to save."
           fi
