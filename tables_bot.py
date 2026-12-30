@@ -5,7 +5,6 @@ import json
 import time
 import html
 import logging
-from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import requests
@@ -54,28 +53,24 @@ SOURCES = [
     },
 ]
 
-# کلمات مرتبط با فوتبال برای فیلتر خبرهای ASJF
 FOOTBALL_KEYWORDS = [
-    "football", "soccer", "futsal", "afghanistan football",
-    "afghan football", "football federation", "national team",
-    "premier league", "champions league", "world cup",
-    "فوتبال", "فوتسال", "افغانستان", "تیم ملی",
+    "football", "soccer", "futsal",
+    "afghanistan football", "afghan football",
+    "football federation", "national team",
+    "premier league", "champions league",
+    "world cup", "فوتبال", "فوتسال",
+    "افغانستان", "تیم ملی",
 ]
 
 
 # =========================================================
-# لاگ
+# لاگ و درخواست HTTP
 # =========================================================
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
-
-
-# =========================================================
-# درخواست HTTP
-# =========================================================
 
 session = requests.Session()
 session.headers.update(HEADERS)
@@ -90,7 +85,10 @@ def get_page(url):
         )
         response.raise_for_status()
 
-        if not response.encoding or response.encoding.lower() == "iso-8859-1":
+        if (
+            not response.encoding
+            or response.encoding.lower() == "iso-8859-1"
+        ):
             response.encoding = response.apparent_encoding
 
         return response.text
@@ -101,7 +99,7 @@ def get_page(url):
 
 
 # =========================================================
-# پاک‌سازی لینک
+# پاک‌سازی لینک‌ها
 # =========================================================
 
 def clean_url(url):
@@ -113,7 +111,6 @@ def clean_url(url):
     if parts.scheme not in ("http", "https"):
         return ""
 
-    # حذف پارامترهای تبلیغاتی و fragment
     return urlunsplit((
         parts.scheme,
         parts.netloc.lower(),
@@ -145,7 +142,7 @@ def is_football_news(title, url="", description=""):
 
 
 # =========================================================
-# استخراج عنوان و لینک خبرها
+# دریافت خبرها از سایت‌ها
 # =========================================================
 
 def collect_listing(source):
@@ -157,6 +154,7 @@ def collect_listing(source):
         return []
 
     soup = BeautifulSoup(page, "html.parser")
+
     found = []
     used = set()
 
@@ -176,12 +174,16 @@ def collect_listing(source):
 
         path = urlsplit(link).path.lower()
 
-        if path in ("", "/", "/news", "/news-media", "/about", "/contact"):
+        if path in (
+            "", "/", "/news", "/news-media",
+            "/about", "/contact",
+        ):
             continue
 
         if any(x in path for x in (
-            "/privacy", "/terms", "/login", "/register",
-            "/tag/", "/category/", "/author/", "/search",
+            "/privacy", "/terms", "/login",
+            "/register", "/tag/", "/category/",
+            "/author/", "/search",
         )):
             continue
 
@@ -221,7 +223,7 @@ def collect_listing(source):
 
 
 # =========================================================
-# استخراج معلومات صفحه خبر
+# استخراج جزئیات خبر
 # =========================================================
 
 def get_meta(soup, *names):
@@ -245,15 +247,14 @@ def get_article_details(item):
 
     soup = BeautifulSoup(page, "html.parser")
 
-    # عنوان اصلی
     h1 = soup.find("h1")
 
     if h1:
         title = h1.get_text(" ", strip=True)
+
         if len(title) > 5:
             item["title"] = title
 
-    # توضیحات
     description = get_meta(
         soup,
         "og:description",
@@ -261,7 +262,6 @@ def get_article_details(item):
         "twitter:description",
     )
 
-    # عکس
     image_url = get_meta(
         soup,
         "og:image",
@@ -269,9 +269,11 @@ def get_article_details(item):
     )
 
     if image_url:
-        item["image"] = urljoin(item["url"], image_url)
+        image_url = urljoin(item["url"], image_url)
 
-    # اگر توضیحات موجود نبود، متن مقاله را استخراج کن
+        if image_url.startswith(("http://", "https://")):
+            item["image"] = image_url
+
     if not description:
         article = (
             soup.find("article")
@@ -303,7 +305,7 @@ def get_article_details(item):
 
 
 # =========================================================
-# ترجمه متن به فارسی
+# ترجمه به فارسی
 # =========================================================
 
 def translate_chunk(text):
@@ -343,7 +345,6 @@ def translate_to_persian(text):
     if not text:
         return ""
 
-    # تقسیم متن برای جلوگیری از محدودیت درخواست ترجمه
     chunks = []
     remaining = text.strip()
 
@@ -411,7 +412,7 @@ def save_history(history):
 
 
 # =========================================================
-# انتخاب متعادل از سه منبع
+# انتخاب متعادل خبرها از سه منبع
 # =========================================================
 
 def select_fair_news(news_by_source, limit):
@@ -422,7 +423,6 @@ def select_fair_news(news_by_source, limit):
         for name, items in news_by_source.items()
     }
 
-    # به نوبت از هر منبع یک خبر انتخاب می‌شود
     while len(selected) < limit:
         added = False
 
@@ -438,7 +438,7 @@ def select_fair_news(news_by_source, limit):
 
 
 # =========================================================
-# ارسال به تلگرام
+# ارتباط با تلگرام
 # =========================================================
 
 def telegram_request(method, data=None, files=None):
@@ -455,22 +455,36 @@ def telegram_request(method, data=None, files=None):
     result = response.json()
 
     if not result.get("ok"):
-        raise RuntimeError(result.get("description", "Telegram error"))
+        raise RuntimeError(
+            result.get("description", "Telegram error")
+        )
 
     return result
 
+
+# =========================================================
+# ساخت متن خبر
+# =========================================================
 
 def build_message(item):
     title = item.get("title", "خبر فوتبال")
     description = item.get("description", "")
 
     title_fa = translate_to_persian(title)
+
+    # محدودیت طول عنوان
+    title_fa = title_fa[:160]
+
     description_fa = translate_to_persian(description)
 
     if not description_fa:
-        description_fa = "برای خواندن جزئیات بیشتر، لینک خبر اصلی را باز کنید."
+        description_fa = (
+            "برای خواندن جزئیات بیشتر، "
+            "لینک خبر اصلی را باز کنید."
+        )
 
-    description_fa = description_fa[:650]
+    # محدودیت طول توضیحات
+    description_fa = description_fa[:450]
 
     source = html.escape(item["source"])
     title_fa = html.escape(title_fa)
@@ -488,11 +502,14 @@ def build_message(item):
     return message
 
 
+# =========================================================
+# انتشار خبر در کانال
+# =========================================================
+
 def send_news(item):
     message = build_message(item)
     image_url = item.get("image", "")
 
-    # تلاش برای ارسال عکس
     if image_url:
         try:
             image_response = session.get(
@@ -511,29 +528,40 @@ def send_news(item):
                     data={
                         "chat_id": CHANNEL,
                         "photo": image_url,
-                        "caption": message[:1024],
+                        "caption": message,
                         "parse_mode": "HTML",
                     },
                 )
 
-                logging.info("خبر همراه عکس منتشر شد: %s", item["title"])
+                logging.info(
+                    "خبر همراه عکس منتشر شد: %s",
+                    item["title"],
+                )
+
                 return True
 
         except Exception as exc:
-            logging.warning("ارسال عکس ناموفق بود: %s", exc)
+            logging.warning(
+                "ارسال عکس ناموفق بود: %s",
+                exc,
+            )
 
-    # اگر عکس نبود یا ارسال عکس موفق نشد، متن ارسال شود
+    # اگر عکس قابل ارسال نبود، متن خبر ارسال می‌شود
     telegram_request(
         "sendMessage",
         data={
             "chat_id": CHANNEL,
-            "text": message[:4000],
+            "text": message,
             "parse_mode": "HTML",
             "disable_web_page_preview": False,
         },
     )
 
-    logging.info("خبر متنی منتشر شد: %s", item["title"])
+    logging.info(
+        "خبر متنی منتشر شد: %s",
+        item["title"],
+    )
+
     return True
 
 
@@ -542,14 +570,14 @@ def send_news(item):
 # =========================================================
 
 def main():
-    logging.info("ربات خبر Football Golran شروع شد.")
+    logging.info("ربات Football Golran شروع شد.")
 
     history = load_history()
     seen = set(history.get("seen", []))
 
     news_by_source = {}
 
-    # دریافت خبرها از هر سه سایت
+    # دریافت خبر از سه سایت
     for source in SOURCES:
         items = collect_listing(source)
 
@@ -560,7 +588,7 @@ def main():
 
         news_by_source[source["name"]] = fresh
 
-    # انتخاب حداکثر شش خبر با رعایت نوبت منابع
+    # انتخاب حداکثر شش خبر
     selected = select_fair_news(
         news_by_source,
         MAX_POSTS_PER_RUN,
@@ -570,7 +598,10 @@ def main():
         logging.info("خبر جدیدی پیدا نشد.")
         return
 
-    logging.info("تعداد خبرهای انتخاب‌شده: %s", len(selected))
+    logging.info(
+        "تعداد خبرهای انتخاب‌شده: %s",
+        len(selected),
+    )
 
     published_count = 0
 
@@ -578,7 +609,6 @@ def main():
         try:
             item = get_article_details(item)
 
-            # فیلتر دوباره برای اطمینان از مرتبط بودن خبر
             if item["source"].startswith("ASJF"):
                 if not is_football_news(
                     item.get("title", ""),
@@ -590,10 +620,10 @@ def main():
 
             send_news(item)
 
+            # ثبت خبر پس از انتشار موفق
             seen.add(item["url"])
             published_count += 1
 
-            # ذخیره پس از هر خبر برای کاهش احتمال تکرار
             history["seen"] = list(seen)[-MAX_HISTORY:]
             save_history(history)
 
@@ -610,7 +640,7 @@ def main():
     save_history(history)
 
     logging.info(
-        "پایان کار. تعداد منتشرشده: %s",
+        "پایان کار. تعداد خبرهای منتشرشده: %s",
         published_count,
     )
 
