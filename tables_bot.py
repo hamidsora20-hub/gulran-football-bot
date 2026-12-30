@@ -1,22 +1,19 @@
-
 import os
 import re
 import json
-import html
 import time
+import html
 import logging
-import xml.etree.ElementTree as ET
-
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse, urlunparse, parse_qsl, urlencode
+from urllib.parse import urljoin, urlparse, urldefrag
 
 import requests
 from bs4 import BeautifulSoup
 
 
-# =========================================================
+# =====================================================
 # تنظیمات
-# =========================================================
+# =====================================================
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 CHANNEL = "@FootballGolran"
@@ -24,720 +21,587 @@ CHANNEL = "@FootballGolran"
 HISTORY_FILE = "tables_published.json"
 MAX_NEWS_PER_RUN = 6
 
+TIMEOUT = (10, 25)
+
+SOURCES = [
+    {
+        "name": "FIFA",
+        "url": "https://www.fifa.com/en/news",
+        "domain": "fifa.com",
+        "prefix": "/en/news/",
+    },
+    {
+        "name": "UEFA",
+        "url": "https://www.uefa.com/news-media/news/",
+        "domain": "uefa.com",
+        "prefix": "/news-media/news/",
+    },
+]
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": (
+        "text/html,application/xhtml+xml,"
+        "application/xml;q=0.9,*/*;q=0.8"
     ),
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-TIMEOUT = (7, 12)
-
-SOURCES = {
-    "FIFA": {
-        "domain": "fifa.com",
-        "page": "https://www.fifa.com/en/news",
-        "rss": (
-            "https://news.google.com/rss/search?"
-            "q=site%3Afifa.com%20(football%20OR%20soccer%20OR%20futsal)"
-            "&hl=en-US&gl=US&ceid=US:en"
-        ),
-    },
-    "UEFA": {
-        "domain": "uefa.com",
-        "page": "https://www.uefa.com/news-media/news/",
-        "rss": (
-            "https://news.google.com/rss/search?"
-            "q=site%3Auefa.com%20(football%20OR%20soccer%20OR%20futsal)"
-            "&hl=en-US&gl=US&ceid=US:en"
-        ),
-    },
-    "ASJF News": {
-        "domain": "asjfnews.com",
-        "page": "https://asjfnews.com/",
-        "rss": None,
-    },
-}
-
-# کلمات مربوط به فوتبال و فوتسال
-SPORT_KEYWORDS = [
-    "football",
-    "soccer",
-    "futsal",
-    "afghanistan premier league",
-    "afghan premier league",
-    "afpl",
-    "apl",
-    "premier league",
-    "champions league",
-    "world cup",
-    "fifa",
-    "uefa",
-    "afc",
-    "asia cup",
-    "la liga",
-    "bundesliga",
-    "serie a",
-    "ligue 1",
-    "goalkeeper",
-    "striker",
-    "midfielder",
-    "defender",
-    "footballer",
-    "football club",
-    "football team",
-    "national team",
-    "coach",
-    "transfer",
-    "match",
-    "league",
-    "cup",
-    "soccer team",
-    "soccer club",
-    "football federation",
-    "futsal league",
-    "futsal team",
-    "futsal club",
-    "فوتبال",
-    "فوتسال",
-    "لیگ برتر",
-    "جام فوتبال",
-    "تیم ملی فوتبال",
-]
-
-# ورزش‌هایی که نباید از ASJF منتشر شوند
-EXCLUDED_SPORTS = [
-    "handball",
-    "volleyball",
-    "cricket",
-    "basketball",
-    "tennis",
-    "badminton",
-    "boxing",
-    "wrestling",
-    "athletics",
-    "swimming",
-    "hockey",
-    "kabaddi",
-    "rugby",
-    "table tennis",
-    "وزنه برداری",
-    "والیبال",
-    "هندبال",
-    "کریکت",
-    "بسکتبال",
-    "کشتی",
-    "بوکس",
-]
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s"
-)
-
 session = requests.Session()
 session.headers.update(HEADERS)
 
-
-# =========================================================
-# ابزارهای عمومی
-# =========================================================
-
-def clean_text(value):
-    if not value:
-        return ""
-
-    value = html.unescape(str(value))
-    value = re.sub(r"<[^>]+>", " ", value)
-    value = re.sub(r"\s+", " ", value)
-
-    return value.strip()
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s: %(message)s",
+)
 
 
-def normalize_url(url):
-    if not url:
-        return ""
+# =====================================================
+# دریافت صفحات
+# =====================================================
+
+def get_page(url):
+    try:
+        response = session.get(
+            url,
+            timeout=TIMEOUT,
+            allow_redirects=True,
+        )
+        response.raise_for_status()
+
+        content_type = response.headers.get(
+            "Content-Type", ""
+        ).lower()
+
+        if "html" not in content_type:
+            logging.warning(
+                "پاسخ HTML نیست: %s",
+                url,
+            )
+            return None
+
+        return response
+
+    except requests.RequestException as error:
+        logging.warning(
+            "دریافت صفحه ناموفق بود: %s | %s",
+            url,
+            error,
+        )
+        return None
+
+
+# =====================================================
+# تاریخچه
+# =====================================================
+
+def load_history():
+    if not os.path.exists(HISTORY_FILE):
+        return set()
 
     try:
-        parsed = urlparse(url.strip())
+        with open(
+            HISTORY_FILE,
+            "r",
+            encoding="utf-8",
+        ) as file:
+            data = json.load(file)
 
-        if parsed.scheme not in ("http", "https"):
-            return ""
+        if isinstance(data, list):
+            return set(str(x) for x in data)
 
-        tracking = {
-            "utm_source", "utm_medium", "utm_campaign",
-            "utm_term", "utm_content", "fbclid", "gclid"
+        if isinstance(data, dict):
+            items = data.get("published", [])
+            if isinstance(items, list):
+                return set(str(x) for x in items)
+
+        return set()
+
+    except (OSError, json.JSONDecodeError) as error:
+        logging.warning(
+            "خواندن تاریخچه ناموفق بود: %s",
+            error,
+        )
+        return set()
+
+
+def save_history(history):
+    data = {
+        "updated_at": datetime.now(
+            timezone.utc
+        ).isoformat(),
+        "published": sorted(history),
+    }
+
+    temp_file = HISTORY_FILE + ".tmp"
+
+    with open(
+        temp_file,
+        "w",
+        encoding="utf-8",
+    ) as file:
+        json.dump(
+            data,
+            file,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    os.replace(temp_file, HISTORY_FILE)
+
+
+# =====================================================
+# بررسی لینک مقاله
+# =====================================================
+
+def clean_url(url):
+    url = urldefrag(url)[0]
+    return url.rstrip("/")
+
+
+def is_valid_article_url(url, source):
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        path = parsed.path.lower()
+
+        domain = source["domain"]
+
+        if not (
+            host == domain
+            or host.endswith("." + domain)
+        ):
+            return False
+
+        if not path.startswith(source["prefix"]):
+            return False
+
+        remaining = path[
+            len(source["prefix"]):
+        ].strip("/")
+
+        if not remaining:
+            return False
+
+        blocked = {
+            "category",
+            "categories",
+            "tag",
+            "tags",
+            "topic",
+            "topics",
+            "page",
+            "search",
+            "video",
+            "videos",
         }
 
-        query = [
-            (key, value)
-            for key, value in parse_qsl(parsed.query)
-            if key.lower() not in tracking
-        ]
+        if any(
+            part in blocked
+            for part in remaining.split("/")
+        ):
+            return False
 
-        return urlunparse((
-            parsed.scheme,
-            parsed.netloc.lower(),
-            parsed.path.rstrip("/"),
-            "",
-            urlencode(query),
-            ""
-        ))
+        # لینک باید از صفحه فهرست عمیق‌تر باشد
+        if len(path.strip("/").split("/")) < 3:
+            return False
 
-    except Exception:
-        return ""
-
-
-def belongs_to_domain(url, domain):
-    try:
-        host = (urlparse(url).hostname or "").lower()
-
-        return host == domain or host.endswith("." + domain)
+        return True
 
     except Exception:
         return False
 
 
-def is_allowed_football_news(title, description="", strict=False):
-    text = (title + " " + description).lower()
+# =====================================================
+# استخراج JSON-LD
+# =====================================================
 
-    if strict:
-        if any(word in text for word in EXCLUDED_SPORTS):
-            return False
+def find_article_schema(soup):
+    article_types = {
+        "article",
+        "newsarticle",
+        "report",
+        "blogposting",
+    }
 
-    return any(word in text for word in SPORT_KEYWORDS)
+    def walk(value):
+        if isinstance(value, dict):
+            raw_type = value.get("@type", [])
 
+            if isinstance(raw_type, str):
+                types = {raw_type.lower()}
+            elif isinstance(raw_type, list):
+                types = {
+                    str(x).lower()
+                    for x in raw_type
+                }
+            else:
+                types = set()
 
-def get_page(url, timeout=TIMEOUT, redirects=True):
-    try:
-        response = session.get(
-            url,
-            timeout=timeout,
-            allow_redirects=redirects
-        )
+            if types.intersection(article_types):
+                return value
 
-        response.raise_for_status()
-        return response
+            for child in value.values():
+                result = walk(child)
+                if result:
+                    return result
 
-    except requests.RequestException as error:
-        logging.warning("دریافت ناموفق %s: %s", url, error)
+        elif isinstance(value, list):
+            for child in value:
+                result = walk(child)
+                if result:
+                    return result
+
         return None
 
-
-# =========================================================
-# تاریخچه خبرهای منتشرشده
-# =========================================================
-
-def load_history():
-    if not os.path.exists(HISTORY_FILE):
-        logging.info("فایل تاریخچه هنوز وجود ندارد.")
-        return set()
-
-    try:
-        with open(HISTORY_FILE, "r", encoding="utf-8") as file:
-            data = json.load(file)
-
-        history = set()
-
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, str):
-                    history.add(normalize_url(item))
-                elif isinstance(item, dict):
-                    url = item.get("url") or item.get("link")
-                    if url:
-                        history.add(normalize_url(url))
-
-        elif isinstance(data, dict):
-            items = (
-                data.get("published_urls")
-                or data.get("published")
-                or data.get("links")
-                or data.get("urls")
-            )
-
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, str):
-                        history.add(normalize_url(item))
-                    elif isinstance(item, dict):
-                        url = item.get("url") or item.get("link")
-                        if url:
-                            history.add(normalize_url(url))
-            else:
-                for key, value in data.items():
-                    if isinstance(key, str) and key.startswith("http"):
-                        history.add(normalize_url(key))
-                    elif isinstance(value, dict):
-                        url = value.get("url") or value.get("link")
-                        if url:
-                            history.add(normalize_url(url))
-
-        history.discard("")
-        logging.info("تعداد لینک‌های تاریخچه: %s", len(history))
-
-        return history
-
-    except Exception as error:
-        logging.error("خطا در خواندن تاریخچه: %s", error)
-        return set()
-
-
-def save_history(history):
-    try:
-        data = {
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "published_urls": sorted(history),
-        }
-
-        temp_file = HISTORY_FILE + ".tmp"
-
-        with open(temp_file, "w", encoding="utf-8") as file:
-            json.dump(data, file, ensure_ascii=False, indent=2)
-
-        os.replace(temp_file, HISTORY_FILE)
-        logging.info("تاریخچه ذخیره شد.")
-
-    except Exception as error:
-        logging.error("ذخیره تاریخچه ناموفق بود: %s", error)
-
-
-# =========================================================
-# دریافت خبر از Google News RSS برای FIFA و UEFA
-# =========================================================
-
-def resolve_news_link(link, domain):
-    """
-    اگر لینک مستقیم به ناشر باشد همان را می‌پذیرد.
-    در غیر این صورت تلاش می‌کند لینک Google News را باز کند.
-    اگر بازشدن به دامنه ناشر نرسد، لینک Google News را نگه می‌دارد.
-    """
-
-    link = normalize_url(link)
-
-    if belongs_to_domain(link, domain):
-        return link
-
-    if "news.google.com" not in (urlparse(link).hostname or ""):
-        return ""
-
-    try:
-        response = session.get(
-            link,
-            timeout=(5, 8),
-            allow_redirects=True,
-            stream=True
-        )
-
-        final_url = normalize_url(response.url)
-        response.close()
-
-        if belongs_to_domain(final_url, domain):
-            return final_url
-
-    except requests.RequestException:
-        pass
-
-    return link
-
-
-def get_rss_news(source_name, config):
-    results = []
-
-    rss_url = config.get("rss")
-    domain = config["domain"]
-
-    if not rss_url:
-        return results
-
-    response = get_page(rss_url, timeout=(6, 10))
-
-    if not response:
-        logging.warning("%s RSS دریافت نشد.", source_name)
-        return results
-
-    try:
-        root = ET.fromstring(response.content)
-
-        for item in root.findall(".//item"):
-            title = clean_text(item.findtext("title", ""))
-            description = clean_text(item.findtext("description", ""))
-            link = clean_text(item.findtext("link", ""))
-            pub_date = clean_text(item.findtext("pubDate", ""))
-
-            source_element = item.find("source")
-            publisher_url = ""
-
-            if source_element is not None:
-                publisher_url = (
-                    source_element.attrib.get("url", "")
-                )
-
-            # فقط خبرهایی که ناشر آن‌ها FIFA یا UEFA است
-            if not belongs_to_domain(publisher_url, domain):
-                continue
-
-            if not is_allowed_football_news(title, description):
-                continue
-
-            final_link = resolve_news_link(link, domain)
-
-            if not final_link:
-                continue
-
-            image_url = ""
-
-            for child in list(item):
-                tag = child.tag.lower()
-
-                if tag.endswith("enclosure"):
-                    image_url = child.attrib.get("url", "")
-                    break
-
-                if tag.endswith("content"):
-                    image_url = child.attrib.get("url", "")
-                    if image_url:
-                        break
-
-            results.append({
-                "source": source_name,
-                "title": title,
-                "description": description,
-                "url": final_link,
-                "image": image_url,
-                "published": pub_date,
-            })
-
-        logging.info(
-            "%s RSS: %s خبر فوتبال پیدا شد.",
-            source_name,
-            len(results)
-        )
-
-    except Exception as error:
-        logging.warning("%s RSS خطا داشت: %s", source_name, error)
-
-    return results
-
-
-# =========================================================
-# استخراج خبر از صفحه رسمی FIFA و UEFA
-# =========================================================
-
-def extract_jsonld(soup, source_name, domain):
-    results = []
-
-    scripts = soup.find_all(
+    for script in soup.find_all(
         "script",
-        type="application/ld+json"
-    )
-
-    for script in scripts:
+        type="application/ld+json",
+    ):
         try:
-            data = json.loads(
-                script.string or script.get_text()
-            )
+            raw = script.string or script.get_text()
+            data = json.loads(raw)
+            result = walk(data)
 
-            objects = data if isinstance(data, list) else [data]
+            if result:
+                return result
 
-            index = 0
-
-            while index < len(objects):
-                obj = objects[index]
-                index += 1
-
-                if not isinstance(obj, dict):
-                    continue
-
-                graph = obj.get("@graph")
-
-                if isinstance(graph, list):
-                    objects.extend(graph)
-
-                title = clean_text(
-                    obj.get("headline")
-                    or obj.get("name")
-                    or ""
-                )
-
-                url = obj.get("url") or obj.get("mainEntityOfPage")
-
-                if isinstance(url, dict):
-                    url = url.get("@id", "")
-
-                if not title or not url:
-                    continue
-
-                url = urljoin(
-                    "https://" + domain,
-                    str(url)
-                )
-
-                if not belongs_to_domain(url, domain):
-                    continue
-
-                description = clean_text(
-                    obj.get("description", "")
-                )
-
-                if not is_allowed_football_news(title, description):
-                    continue
-
-                image = obj.get("image", "")
-
-                if isinstance(image, dict):
-                    image = image.get("url", "")
-                elif isinstance(image, list):
-                    image = image[0] if image else ""
-
-                results.append({
-                    "source": source_name,
-                    "title": title,
-                    "description": description,
-                    "url": normalize_url(url),
-                    "image": image,
-                    "published": str(obj.get("datePublished", "")),
-                })
-
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             continue
 
-    return results
+    return {}
 
 
-def scrape_official_page(source_name, config):
-    response = get_page(config["page"])
+# =====================================================
+# متادیتای صفحه
+# =====================================================
 
-    if not response:
-        logging.warning("%s صفحه رسمی در دسترس نیست.", source_name)
+def meta_content(soup, key, attribute="property"):
+    tag = soup.find(
+        "meta",
+        attrs={attribute: key},
+    )
+
+    if tag:
+        return (tag.get("content") or "").strip()
+
+    return ""
+
+
+def schema_image(schema):
+    image = schema.get("image")
+
+    if isinstance(image, str):
+        return image
+
+    if isinstance(image, dict):
+        return image.get("url", "")
+
+    if isinstance(image, list) and image:
+        first = image[0]
+
+        if isinstance(first, str):
+            return first
+
+        if isinstance(first, dict):
+            return first.get("url", "")
+
+    return ""
+
+
+# =====================================================
+# استخراج لینک‌های خبر از صفحه رسمی
+# =====================================================
+
+def extract_listing_news(source):
+    response = get_page(source["url"])
+
+    if response is None:
+        logging.warning(
+            "%s: صفحه فهرست قابل دریافت نبود.",
+            source["name"],
+        )
         return []
 
-    soup = BeautifulSoup(response.text, "html.parser")
-    domain = config["domain"]
-
-    results = extract_jsonld(
-        soup,
-        source_name,
-        domain
+    soup = BeautifulSoup(
+        response.text,
+        "html.parser",
     )
+
+    found = {}
 
     for anchor in soup.find_all("a", href=True):
-        title = clean_text(anchor.get_text(" ", strip=True))
+        url = urljoin(
+            source["url"],
+            anchor["href"],
+        )
+        url = clean_url(url)
 
-        if len(title) < 18 or len(title) > 220:
+        if not is_valid_article_url(url, source):
             continue
 
-        url = normalize_url(
-            urljoin(response.url, anchor["href"])
+        title = anchor.get_text(
+            " ",
+            strip=True,
         )
 
-        if not url or not belongs_to_domain(url, domain):
-            continue
+        parent = anchor
 
-        path = urlparse(url).path.lower()
-
-        if "/news" not in path:
-            continue
-
-        if not is_allowed_football_news(title):
-            continue
-
-        image_url = ""
-
-        image = anchor.find("img")
-
-        if image:
-            image_url = (
-                image.get("src")
-                or image.get("data-src")
-                or image.get("data-lazy-src")
-                or ""
-            )
-
-            if image_url:
-                image_url = urljoin(response.url, image_url)
-
-        results.append({
-            "source": source_name,
-            "title": title,
-            "description": "",
-            "url": url,
-            "image": image_url,
-            "published": "",
-        })
-
-    unique = {}
-
-    for item in results:
-        unique[item["url"]] = item
-
-    logging.info(
-        "%s صفحه رسمی: %s خبر پیدا شد.",
-        source_name,
-        len(unique)
-    )
-
-    return list(unique.values())
-
-
-# =========================================================
-# استخراج خبر از ASJF
-# =========================================================
-
-def scrape_asjf():
-    config = SOURCES["ASJF News"]
-
-    response = get_page(config["page"])
-
-    if not response:
-        logging.warning("ASJF دریافت نشد.")
-        return []
-
-    soup = BeautifulSoup(response.text, "html.parser")
-    results = []
-
-    for anchor in soup.find_all("a", href=True):
-        title = clean_text(anchor.get_text(" ", strip=True))
-
-        if len(title) < 15 or len(title) > 220:
-            continue
-
-        url = normalize_url(
-            urljoin(response.url, anchor["href"])
-        )
-
-        if not url:
-            continue
-
-        if not belongs_to_domain(url, config["domain"]):
-            continue
-
-        if url.rstrip("/") == config["page"].rstrip("/"):
-            continue
-
-        # فقط فوتبال و فوتسال؛ حذف سایر ورزش‌ها
-        if not is_allowed_football_news(title, strict=True):
-            continue
-
-        image_url = ""
-
-        image = anchor.find("img")
-
-        if image:
-            image_url = (
-                image.get("src")
-                or image.get("data-src")
-                or image.get("data-lazy-src")
-                or ""
-            )
-
-            if image_url:
-                image_url = urljoin(response.url, image_url)
-
-        results.append({
-            "source": "ASJF News",
-            "title": title,
-            "description": "",
-            "url": url,
-            "image": image_url,
-            "published": "",
-        })
-
-    unique = {}
-
-    for item in results:
-        unique[item["url"]] = item
-
-    logging.info(
-        "ASJF: %s خبر فوتبال و فوتسال پیدا شد.",
-        len(unique)
-    )
-
-    return list(unique.values())
-
-
-# =========================================================
-# اطلاعات تکمیلی خبر
-# =========================================================
-
-def get_article_details(item):
-    # برای لینک‌های Google News نیازی به بازکردن صفحه واسطه نیست
-    host = (urlparse(item["url"]).hostname or "").lower()
-
-    if host == "news.google.com":
-        return item
-
-    response = get_page(
-        item["url"],
-        timeout=(5, 9)
-    )
-
-    if not response:
-        return item
-
-    soup = BeautifulSoup(response.text, "html.parser")
-
-    if not item.get("title"):
-        tag = soup.find("meta", property="og:title")
-
-        if tag:
-            item["title"] = clean_text(tag.get("content", ""))
-
-    if not item.get("description"):
-        for attrs in [
-            {"property": "og:description"},
-            {"name": "description"},
-        ]:
-            tag = soup.find("meta", attrs=attrs)
-
-            if tag and tag.get("content"):
-                item["description"] = clean_text(tag["content"])
+        # پیدا کردن عنوان کارت خبر
+        for _ in range(4):
+            if len(title) >= 15:
                 break
 
-        if not item.get("description"):
-            paragraph = soup.find("p")
+            parent = parent.parent
 
-            if paragraph:
-                item["description"] = clean_text(
-                    paragraph.get_text(" ", strip=True)
-                )
+            if parent is None:
+                break
 
-    if not item.get("image"):
-        tag = soup.find("meta", property="og:image")
-
-        if tag:
-            item["image"] = urljoin(
-                response.url,
-                tag.get("content", "")
+            heading = parent.find(
+                ["h1", "h2", "h3", "h4"]
             )
 
-    return item
+            if heading:
+                candidate = heading.get_text(
+                    " ",
+                    strip=True,
+                )
+
+                if len(candidate) > len(title):
+                    title = candidate
+
+        title = re.sub(
+            r"\s+",
+            " ",
+            title,
+        ).strip()
+
+        if len(title) < 15:
+            continue
+
+        image_url = None
+
+        image = anchor.find("img")
+
+        if image is None:
+            parent = anchor.parent
+
+            for _ in range(3):
+                if parent is None:
+                    break
+
+                image = parent.find("img")
+
+                if image:
+                    break
+
+                parent = parent.parent
+
+        if image:
+            image_url = (
+                image.get("src")
+                or image.get("data-src")
+                or image.get("data-lazy-src")
+                or image.get("srcset", "").split(",")[0].split(" ")[0]
+            )
+
+            if image_url:
+                image_url = urljoin(
+                    source["url"],
+                    image_url,
+                )
+
+        if url not in found:
+            found[url] = {
+                "url": url,
+                "title": title,
+                "source": source["name"],
+                "image": image_url,
+            }
+
+    result = list(found.values())
+
+    logging.info(
+        "%s: %d لینک احتمالی پیدا شد.",
+        source["name"],
+        len(result),
+    )
+
+    return result
 
 
-# =========================================================
+# =====================================================
+# استخراج مقاله کامل
+# =====================================================
+
+def extract_article_details(item):
+    response = get_page(item["url"])
+
+    if response is None:
+        return None
+
+    soup = BeautifulSoup(
+        response.text,
+        "html.parser",
+    )
+
+    schema = find_article_schema(soup)
+
+    canonical = soup.find(
+        "link",
+        rel=lambda value: (
+            value and "canonical" in value
+        ),
+    )
+
+    if canonical and canonical.get("href"):
+        canonical_url = clean_url(
+            urljoin(
+                item["url"],
+                canonical["href"],
+            )
+        )
+
+        source = next(
+            (
+                s for s in SOURCES
+                if s["name"] == item["source"]
+            ),
+            None,
+        )
+
+        if source and is_valid_article_url(
+            canonical_url,
+            source,
+        ):
+            item["url"] = canonical_url
+
+    title = (
+        meta_content(soup, "og:title")
+        or schema.get("headline")
+        or (
+            soup.title.get_text(" ", strip=True)
+            if soup.title
+            else ""
+        )
+        or item["title"]
+    )
+
+    description = (
+        meta_content(soup, "og:description")
+        or meta_content(
+            soup,
+            "description",
+            "name",
+        )
+        or schema.get("description", "")
+    )
+
+    image = (
+        meta_content(soup, "og:image")
+        or schema_image(schema)
+        or item.get("image")
+        or ""
+    )
+
+    if image:
+        image = urljoin(
+            item["url"],
+            image,
+        )
+
+    title = re.sub(
+        r"\s+",
+        " ",
+        str(title),
+    ).strip()
+
+    description = re.sub(
+        r"\s+",
+        " ",
+        str(description),
+    ).strip()
+
+    if len(title) < 15:
+        logging.info(
+            "عنوان نامعتبر است؛ رد شد: %s",
+            item["url"],
+        )
+        return None
+
+    # صفحات عمومی و غیرخبری
+    blocked_titles = [
+        "fifa | home",
+        "home | fifa",
+        "legal portal",
+        "welcome to the fifa",
+        "search results",
+        "uefa.com",
+        "fifa.com",
+    ]
+
+    if any(
+        phrase in title.lower()
+        for phrase in blocked_titles
+    ):
+        logging.info(
+            "صفحه عمومی رد شد: %s",
+            title,
+        )
+        return None
+
+    # توضیحات خیلی طولانی نشود
+    description = description[:1200]
+
+    # اگر نه توضیح دارد و نه ساختار مقاله،
+    # احتمالاً صفحه خبر واقعی نیست.
+    if not description and not schema:
+        logging.info(
+            "صفحه بدون توضیح و ساختار مقاله رد شد: %s",
+            item["url"],
+        )
+        return None
+
+    return {
+        "title": title,
+        "description": description,
+        "image": image,
+        "url": item["url"],
+        "source": item["source"],
+    }
+
+
+# =====================================================
 # ترجمه فارسی
-# =========================================================
+# =====================================================
 
 def translate_to_persian(text):
     if not text:
         return ""
 
+    endpoint = (
+        "https://translate.googleapis.com/"
+        "translate_a/single"
+    )
+
     try:
         response = session.get(
-            "https://translate.googleapis.com/translate_a/single",
+            endpoint,
             params={
                 "client": "gtx",
                 "sl": "auto",
                 "tl": "fa",
                 "dt": "t",
-                "q": text[:3000],
+                "q": text,
             },
-            timeout=(5, 10)
+            timeout=20,
         )
 
         response.raise_for_status()
-
         data = response.json()
 
         translated = "".join(
@@ -746,241 +610,271 @@ def translate_to_persian(text):
             if part and part[0]
         )
 
-        return clean_text(translated) or text
+        return translated.strip() or text
 
     except Exception as error:
-        logging.warning("ترجمه ناموفق بود: %s", error)
+        logging.warning(
+            "ترجمه انجام نشد: %s",
+            error,
+        )
         return text
 
 
-# =========================================================
-# ارسال به تلگرام
-# =========================================================
+# =====================================================
+# ساخت پیام تلگرام
+# =====================================================
 
-def telegram_send(method, data=None, files=None):
-    url = (
-        "https://api.telegram.org/bot"
-        + TOKEN
-        + "/"
-        + method
+def build_message(news):
+    title_fa = translate_to_persian(
+        news["title"]
     )
 
-    try:
-        response = session.post(
-            url,
-            data=data,
-            files=files,
-            timeout=(8, 20)
-        )
-
-        response.raise_for_status()
-
-        result = response.json()
-
-        if not result.get("ok"):
-            logging.error("خطای تلگرام: %s", result)
-            return False
-
-        return True
-
-    except Exception as error:
-        logging.error("ارسال به تلگرام ناموفق بود: %s", error)
-        return False
-
-
-def send_news(item):
-    title_fa = translate_to_persian(item.get("title", ""))
     description_fa = translate_to_persian(
-        item.get("description", "")
+        news["description"]
     )
 
-    title_fa = title_fa[:180]
-    description_fa = description_fa[:450]
+    title_fa = html.escape(title_fa)
+    description_fa = html.escape(
+        description_fa[:350]
+    )
 
-    caption = (
+    source_name = html.escape(
+        news["source"]
+    )
+
+    safe_url = html.escape(
+        news["url"],
+        quote=True,
+    )
+
+    message = (
         "⚽ <b>Football Golran | اخبار فوتبال</b>\n\n"
-        f"📰 <b>{html.escape(title_fa)}</b>\n\n"
+        f"📰 <b>{title_fa}</b>\n\n"
     )
 
     if description_fa:
-        caption += html.escape(description_fa) + "\n\n"
+        message += description_fa + "\n\n"
 
-    caption += (
-        f"🌐 منبع: {html.escape(item['source'])}\n"
-        f"🔗 <a href=\"{html.escape(item['url'], quote=True)}\">"
-        "مشاهده خبر اصلی</a>"
+    message += (
+        f"🌐 منبع: <b>{source_name}</b>\n"
+        f'<a href="{safe_url}">🔗 مشاهده خبر اصلی</a>'
     )
 
-    if len(caption) > 1000:
-        caption = caption[:950] + "\n\nمتن خبر کوتاه شد."
+    return message
 
-    image_url = item.get("image", "")
 
-    # اگر عکس موجود بود، ابتدا عکس را ارسال می‌کنیم
-    if image_url:
-        try:
-            image_response = session.get(
-                image_url,
-                timeout=(5, 10)
-            )
+# =====================================================
+# ارسال تلگرام
+# =====================================================
 
-            image_response.raise_for_status()
+def telegram_send(method, data):
+    if not TOKEN:
+        logging.error(
+            "توکن تلگرام تنظیم نشده است."
+        )
+        return False
 
-            content_type = image_response.headers.get(
-                "Content-Type", ""
-            )
-
-            if content_type.startswith("image/"):
-                success = telegram_send(
-                    "sendPhoto",
-                    data={
-                        "chat_id": CHANNEL,
-                        "caption": caption,
-                        "parse_mode": "HTML",
-                    },
-                    files={
-                        "photo": (
-                            "football-news.jpg",
-                            image_response.content,
-                            content_type
-                        )
-                    }
-                )
-
-                if success:
-                    return True
-
-        except Exception as error:
-            logging.warning("عکس ارسال نشد: %s", error)
-
-    # در نبود عکس، خبر به شکل متن ارسال می‌شود
-    return telegram_send(
-        "sendMessage",
-        data={
-            "chat_id": CHANNEL,
-            "text": caption,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": False,
-        }
+    url = (
+        f"https://api.telegram.org/"
+        f"bot{TOKEN}/{method}"
     )
-
-
-# =========================================================
-# جمع‌آوری خبرها
-# =========================================================
-
-def collect_all_news():
-    all_news = []
-
-    for source_name in ("FIFA", "UEFA"):
-        config = SOURCES[source_name]
-
-        try:
-            rss_news = get_rss_news(source_name, config)
-            all_news.extend(rss_news)
-        except Exception as error:
-            logging.warning("%s RSS error: %s", source_name, error)
-
-        try:
-            page_news = scrape_official_page(source_name, config)
-            all_news.extend(page_news)
-        except Exception as error:
-            logging.warning("%s page error: %s", source_name, error)
 
     try:
-        all_news.extend(scrape_asjf())
-    except Exception as error:
-        logging.warning("ASJF error: %s", error)
+        response = requests.post(
+            url,
+            data=data,
+            timeout=35,
+        )
 
-    unique = {}
+        try:
+            result = response.json()
+        except ValueError:
+            result = {}
 
-    for item in all_news:
-        url = normalize_url(item.get("url", ""))
+        if response.ok and result.get("ok"):
+            return True
 
-        if not url:
-            continue
+        logging.error(
+            "خطای تلگرام: %s",
+            result or response.text[:500],
+        )
 
-        item["url"] = url
-        unique[url] = item
+    except requests.RequestException as error:
+        logging.error(
+            "ارتباط با تلگرام ناموفق بود: %s",
+            error,
+        )
 
-    logging.info(
-        "مجموع خبرهای پیدا شده: %s",
-        len(unique)
+    return False
+
+
+def send_news(news):
+    message = build_message(news)
+
+    image_url = news.get("image")
+
+    if image_url:
+        success = telegram_send(
+            "sendPhoto",
+            {
+                "chat_id": CHANNEL,
+                "photo": image_url,
+                "caption": message,
+                "parse_mode": "HTML",
+            },
+        )
+
+        if success:
+            return True
+
+        logging.warning(
+            "ارسال عکس ناموفق بود؛ ارسال متن امتحان می‌شود."
+        )
+
+    return telegram_send(
+        "sendMessage",
+        {
+            "chat_id": CHANNEL,
+            "text": message,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": False,
+        },
     )
 
-    return list(unique.values())
 
-
-# =========================================================
+# =====================================================
 # اجرای اصلی
-# =========================================================
+# =====================================================
 
 def main():
     if not TOKEN:
-        raise RuntimeError(
-            "Secret به نام TELEGRAM_BOT_TOKEN تنظیم نشده است."
+        logging.error(
+            "Secret با نام TELEGRAM_BOT_TOKEN پیدا نشد."
         )
+        return
 
-    logging.info("ربات Football Golran شروع شد.")
+    logging.info(
+        "ربات Football Golran شروع شد."
+    )
 
     history = load_history()
 
-    all_news = collect_all_news()
+    logging.info(
+        "تعداد خبرهای ثبت‌شده در تاریخچه: %d",
+        len(history),
+    )
 
-    fresh_news = [
+    all_news = []
+
+    for source in SOURCES:
+        try:
+            news = extract_listing_news(source)
+            all_news.extend(news)
+
+        except Exception:
+            logging.exception(
+                "خطا هنگام دریافت اخبار %s",
+                source["name"],
+            )
+
+    # حذف لینک‌های تکراری
+    unique = {}
+
+    for item in all_news:
+        unique[item["url"]] = item
+
+    all_news = list(unique.values())
+
+    logging.info(
+        "مجموع لینک‌های احتمالی: %d",
+        len(all_news),
+    )
+
+    new_news = [
         item for item in all_news
-        if normalize_url(item["url"]) not in history
+        if item["url"] not in history
     ]
 
     logging.info(
-        "تعداد خبرهای جدید: %s",
-        len(fresh_news)
+        "تعداد خبرهای جدید: %d",
+        len(new_news),
     )
 
-    selected_news = fresh_news[:MAX_NEWS_PER_RUN]
+    published = 0
 
-    published_count = 0
+    for item in new_news:
+        if published >= MAX_NEWS_PER_RUN:
+            break
 
-    for item in selected_news:
+        logging.info(
+            "در حال بررسی: %s",
+            item["url"],
+        )
+
         try:
-            logging.info(
-                "آماده‌سازی خبر از %s: %s",
-                item["source"],
-                item["title"]
-            )
+            details = extract_article_details(item)
 
-            item = get_article_details(item)
-
-            if not item.get("title"):
+            if not details:
                 continue
 
-            success = send_news(item)
+            # بررسی دوباره لینک نهایی
+            source = next(
+                (
+                    s for s in SOURCES
+                    if s["name"] == details["source"]
+                ),
+                None,
+            )
 
-            if success:
-                history.add(normalize_url(item["url"]))
+            if (
+                source is None
+                or not is_valid_article_url(
+                    details["url"],
+                    source,
+                )
+            ):
+                logging.warning(
+                    "لینک نهایی معتبر نیست؛ رد شد."
+                )
+                continue
+
+            # اگر لینک canonical قبلاً منتشر شده باشد
+            if details["url"] in history:
+                continue
+
+            logging.info(
+                "مقاله معتبر: %s",
+                details["title"],
+            )
+
+            if send_news(details):
+                history.add(details["url"])
                 save_history(history)
 
-                published_count += 1
+                published += 1
 
                 logging.info(
                     "خبر منتشر شد: %s",
-                    item["title"]
+                    details["title"],
                 )
 
-                time.sleep(2)
+                time.sleep(3)
 
             else:
                 logging.error(
-                    "خبر منتشر نشد: %s",
-                    item["url"]
+                    "انتشار ناموفق: %s",
+                    details["title"],
                 )
 
         except Exception:
-            logging.exception("خطا هنگام انتشار یک خبر")
+            logging.exception(
+                "خطا هنگام پردازش خبر: %s",
+                item["url"],
+            )
 
     logging.info(
-        "پایان کار؛ تعداد خبرهای منتشرشده: %s",
-        published_count
+        "پایان کار؛ تعداد خبرهای منتشرشده: %d",
+        published,
     )
 
 
