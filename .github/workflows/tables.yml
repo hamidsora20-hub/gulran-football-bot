@@ -1,0 +1,41 @@
+
+name: Football Golran Bot
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: دریافت کدها
+        uses: actions/checkout@v4
+
+      - name: نصب Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: نصب کتابخانه‌ها
+        run: |
+          python -m pip install --upgrade pip
+          pip install Pillow
+
+      - name: اجرای ربات جدول‌ها
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: python tables_bot.py
+
+      - name: ذخیره وضعیت انتشار
+        run: |
+          git config user.name "Football Golran Bot"
+          git config user.email "bot@github.com"
+          git add tables_published.json
+          git diff --cached --quiet || git commit -m "Update tables published history"
+          git push
