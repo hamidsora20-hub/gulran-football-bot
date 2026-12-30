@@ -23,10 +23,7 @@ CHANNEL = "@FootballGolran"
 
 HISTORY_FILE = "tables_published.json"
 
-# حداکثر خبر از هر منبع در هر اجرا
 MAX_POSTS_PER_SOURCE = 2
-
-# خبرهای قدیمی‌تر از این مدت نادیده گرفته می‌شوند
 MAX_AGE_HOURS = 168
 
 REQUEST_TIMEOUT = 25
@@ -102,7 +99,7 @@ RSS_SOURCES = [
 
 
 # =========================================================
-# منابع وب‌سایت‌های خبری
+# منابع HTML
 # =========================================================
 
 HTML_SOURCES = [
@@ -131,115 +128,54 @@ HTML_SOURCES = [
         "url": "https://www.tarafdari.com/",
         "trusted": False
     },
-    {
-        "name": "Pars Football",
-        "url": "https://www.parsfootball.com/",
-        "trusted": False
-    },
 ]
 
 
 # =========================================================
-# کلمات تشخیص فوتبال
+# کلمات فوتبال
 # =========================================================
 
 PERSIAN_FOOTBALL = [
-    "فوتبال",
-    "فوتسال",
-    "لیگ برتر فوتبال",
-    "لیگ قهرمانان",
-    "جام جهانی فوتبال",
-    "تیم ملی فوتبال",
-    "فدراسیون فوتبال",
-    "بازیکن فوتبال",
-    "مربی فوتبال",
-    "باشگاه فوتبال",
-    "مسابقه فوتبال",
+    "فوتبال", "فوتسال", "لیگ برتر فوتبال",
+    "لیگ قهرمانان", "جام جهانی فوتبال",
+    "تیم ملی فوتبال", "فدراسیون فوتبال",
+    "بازیکن فوتبال", "مربی فوتبال",
+    "باشگاه فوتبال", "مسابقه فوتبال",
 ]
 
 ENGLISH_FOOTBALL = [
-    "football",
-    "soccer",
-    "futsal",
-    "premier league",
-    "champions league",
-    "world cup",
-    "fa cup",
-    "uefa",
-    "fifa",
-    "la liga",
-    "serie a",
-    "bundesliga",
-    "ligue 1",
-    "europa league",
-    "conference league",
-    "copa america",
-    "afcon",
-    "mls",
+    "football", "soccer", "futsal",
+    "premier league", "champions league",
+    "world cup", "fa cup", "uefa", "fifa",
+    "la liga", "serie a", "bundesliga",
+    "ligue 1", "europa league",
+    "conference league", "copa america",
+    "afcon", "mls",
 ]
 
 FOOTBALL_CLUBS = [
-    "real madrid",
-    "barcelona",
-    "manchester united",
-    "manchester city",
-    "liverpool",
-    "arsenal",
-    "chelsea",
-    "tottenham",
-    "spurs",
-    "newcastle",
-    "bayern munich",
-    "borussia dortmund",
-    "psg",
-    "paris saint-germain",
-    "juventus",
-    "inter milan",
-    "ac milan",
-    "napoli",
-    "atletico madrid",
-    "aston villa",
-    "brighton",
-    "everton",
-    "west ham",
-    "crystal palace",
-    "leicester city",
-    "ajax",
-    "benfica",
-    "porto",
-    "sporting cp",
-    "celtic",
-    "rangers",
-    "al hilal",
-    "al nassr",
-    "al ittihad",
-    "al ahli",
-    "afghanistan national team",
-    "afghanistan football",
+    "real madrid", "barcelona", "manchester united",
+    "manchester city", "liverpool", "arsenal",
+    "chelsea", "tottenham", "newcastle",
+    "bayern munich", "borussia dortmund",
+    "psg", "paris saint-germain", "juventus",
+    "inter milan", "ac milan", "napoli",
+    "atletico madrid", "aston villa", "brighton",
+    "everton", "west ham", "crystal palace",
+    "ajax", "benfica", "porto", "sporting cp",
+    "celtic", "rangers", "al hilal", "al nassr",
+    "afghanistan national team", "afghanistan football",
     "iran national team",
 ]
 
 PERSIAN_CLUBS = [
-    "پرسپولیس",
-    "استقلال",
-    "سپاهان",
-    "تراکتور",
-    "منچستریونایتد",
-    "منچسترسیتی",
-    "رئال مادرید",
-    "بارسلونا",
-    "لیورپول",
-    "آرسنال",
-    "چلسی",
-    "بایرن مونیخ",
-    "یوونتوس",
-    "پاری سن ژرمن",
-    "پاری‌سن‌ژرمن",
-    "اتلتیکو مادرید",
-    "النصر",
-    "الهلال",
-    "تیم ملی افغانستان",
-    "تیم ملی ایران",
+    "پرسپولیس", "استقلال", "سپاهان", "تراکتور",
+    "منچستریونایتد", "منچسترسیتی",
+    "رئال مادرید", "بارسلونا", "لیورپول",
+    "آرسنال", "چلسی", "بایرن مونیخ",
+    "یوونتوس", "پاری سن ژرمن", "پاری‌سن‌ژرمن",
+    "اتلتیکو مادرید", "النصر", "الهلال",
+    "تیم ملی افغانستان", "تیم ملی ایران",
 ]
 
 EXCLUDED_SPORTS = [
@@ -252,36 +188,30 @@ EXCLUDED_SPORTS = [
 ]
 
 EXCLUDED_INCIDENTS = [
-    "speedboat",
-    "boat accident",
-    "car crash",
-    "plane crash",
-    "air crash",
-    "dies in",
-    "died in",
-    "death of",
-    "found dead",
-    "killed in",
-    "murder",
-    "fatal accident",
-    "accident",
-    "police investigation",
-    "court case",
-    "arrested over",
-    "assault case",
-    "درگذشت",
-    "درگذشتند",
-    "جان باخت",
-    "جان باختند",
-    "کشته شد",
-    "کشته شدند",
-    "حادثه رانندگی",
-    "تصادف",
-    "سانحه",
-    "قتل",
-    "بازداشت به اتهام",
+    "speedboat", "boat accident", "car crash",
+    "plane crash", "air crash", "dies in",
+    "died in", "death of", "found dead",
+    "killed in", "murder", "fatal accident",
+    "accident", "police investigation",
+    "court case", "arrested over",
+    "assault case", "درگذشت", "درگذشتند",
+    "جان باخت", "جان باختند", "کشته شد",
+    "کشته شدند", "حادثه رانندگی", "تصادف",
+    "سانحه", "قتل", "بازداشت به اتهام",
 ]
 
+BAD_TITLES = [
+    "تمام مطالب فوتبال",
+    "تمام مطالب فوتبال ملی",
+    "پایگاه تخصصی فوتبال",
+    "اولین پایگاه تخصصی",
+    "اخبار فوتبال",
+    "صفحه اصلی",
+    "مشاهده همه",
+    "بیشتر بخوانید",
+    "آخرین اخبار",
+    "فوتبال ایران",
+]
 
 # =========================================================
 # ابزارهای عمومی
@@ -321,8 +251,6 @@ def normalize_url(url):
 
 
 def make_news_id(url, title):
-    # شناسه بر اساس عنوان ساخته می‌شود تا خبر یکسان
-    # با لینک‌های متفاوت هم دوباره منتشر نشود.
     normalized_title = re.sub(
         r"[^a-z0-9\u0600-\u06FF]+",
         "",
@@ -343,10 +271,7 @@ def parse_date(entry):
 
         if value:
             try:
-                return datetime(
-                    *value[:6],
-                    tzinfo=timezone.utc
-                )
+                return datetime(*value[:6], tzinfo=timezone.utc)
             except Exception:
                 pass
 
@@ -373,10 +298,8 @@ def is_too_old(published):
     if not published:
         return False
 
-    return (
-        datetime.now(timezone.utc) - published
-        > timedelta(hours=MAX_AGE_HOURS)
-    )
+    age = datetime.now(timezone.utc) - published
+    return age > timedelta(hours=MAX_AGE_HOURS)
 
 
 def contains_any(text, words):
@@ -384,23 +307,45 @@ def contains_any(text, words):
 
 
 # =========================================================
-# فیلتر خبرهای فوتبال
+# فیلتر دقیق‌تر عنوان خبر
 # =========================================================
+
+def valid_title(title):
+    title = clean_text(title)
+    lower = title.lower()
+
+    if len(title) < 22 or len(title) > 220:
+        return False
+
+    if re.fullmatch(r"[\d\s\W]+", title):
+        return False
+
+    if contains_any(lower, BAD_TITLES):
+        return False
+
+    # عنوان‌هایی که بیشتر شبیه نتیجه یا شماره ناقص هستند
+    if re.fullmatch(r"[\d\s\-–:|]+", title):
+        return False
+
+    # عنوان خیلی کوتاه و ناقص مانند «14 استقلال خوزستان»
+    if len(title.split()) < 4:
+        return False
+
+    return True
+
 
 def is_relevant_news(title, summary, trusted=False):
     title_text = clean_text(title).lower()
     summary_text = clean_text(summary).lower()
 
-    if not title_text:
+    if not valid_title(title_text):
         return False
 
     combined = title_text + " " + summary_text
 
-    # حذف خبرهای حادثه و موضوعات غیرمرتبط
     if contains_any(title_text, EXCLUDED_INCIDENTS):
         return False
 
-    # حذف خبرهایی که عنوانشان مربوط به ورزش دیگری است
     if contains_any(title_text, EXCLUDED_SPORTS):
         return False
 
@@ -411,42 +356,34 @@ def is_relevant_news(title, summary, trusted=False):
         + FOOTBALL_CLUBS
     )
 
-    # عنوان صریحاً به فوتبال اشاره دارد
     if contains_any(title_text, explicit_words):
         return True
 
-    # برای منابع تخصصی فوتبال، عنوان کوتاه هم بررسی می‌شود
     if trusted:
         trusted_context = [
-            "transfer",
-            "manager",
-            "coach",
-            "striker",
-            "goalkeeper",
-            "midfielder",
-            "defender",
-            "match",
-            "fixture",
-            "qualifier",
-            "signing",
-            "premier",
-            "champions",
-            "cup",
-            "league",
+            "transfer", "manager", "coach",
+            "striker", "goalkeeper", "midfielder",
+            "defender", "match", "fixture",
+            "qualifier", "signing", "premier",
+            "champions", "cup", "league",
         ]
 
-        if contains_any(title_text, trusted_context):
-            if contains_any(
+        if (
+            contains_any(title_text, trusted_context)
+            and contains_any(
                 combined,
-                FOOTBALL_CLUBS + ENGLISH_FOOTBALL + PERSIAN_CLUBS
-            ):
-                return True
+                FOOTBALL_CLUBS
+                + ENGLISH_FOOTBALL
+                + PERSIAN_CLUBS
+            )
+        ):
+            return True
 
     return False
 
 
 # =========================================================
-# تاریخچه خبرهای منتشرشده
+# تاریخچه
 # =========================================================
 
 def load_history():
@@ -484,7 +421,7 @@ def save_history(history):
 
 
 # =========================================================
-# ترجمه به فارسی
+# ترجمه فارسی
 # =========================================================
 
 def translate_to_persian(text):
@@ -493,7 +430,6 @@ def translate_to_persian(text):
     if not text:
         return ""
 
-    # متن فارسی را دوباره ترجمه نکن
     if re.search(r"[\u0600-\u06FF]", text):
         return text
 
@@ -527,7 +463,7 @@ def translate_to_persian(text):
 
 
 # =========================================================
-# دریافت تصویر خبر
+# تصویر خبر
 # =========================================================
 
 def get_entry_image(entry):
@@ -562,12 +498,9 @@ def get_article_image(url):
         return None
 
     try:
-        response = session.get(
-            url,
-            timeout=REQUEST_TIMEOUT
-        )
-
+        response = session.get(url, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
+
         soup = BeautifulSoup(response.text, "html.parser")
 
         for attrs in [
@@ -603,10 +536,7 @@ def read_rss_source(source):
         feed = feedparser.parse(response.content)
 
         if not feed.entries:
-            logging.warning(
-                "%s: فید خبر ندارد.",
-                source["name"]
-            )
+            logging.warning("%s: فید خبر ندارد.", source["name"])
             return results
 
         for entry in feed.entries:
@@ -643,7 +573,7 @@ def read_rss_source(source):
             })
 
         logging.info(
-            "%s: %s خبر فوتبال/فوتسال پیدا شد.",
+            "%s: %s خبر معتبر پیدا شد.",
             source["name"],
             len(results)
         )
@@ -651,7 +581,7 @@ def read_rss_source(source):
     except Exception as error:
         logging.warning(
             "دریافت ناموفق %s: %s",
-            source["url"],
+            source["name"],
             error
         )
 
@@ -683,21 +613,6 @@ def extract_html_date(soup):
             except Exception:
                 pass
 
-    time_tag = soup.find("time")
-
-    if time_tag and time_tag.get("datetime"):
-        try:
-            parsed = datetime.fromisoformat(
-                time_tag["datetime"].replace("Z", "+00:00")
-            )
-
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-
-            return parsed.astimezone(timezone.utc)
-        except Exception:
-            pass
-
     return None
 
 
@@ -728,7 +643,7 @@ def read_html_source(source):
                 anchor.get_text(" ", strip=True)
             )
 
-            if len(title) < 18 or len(title) > 220:
+            if not valid_title(title):
                 continue
 
             link = urljoin(
@@ -766,7 +681,7 @@ def read_html_source(source):
                 break
 
         logging.info(
-            "%s: %s خبر فوتبال/فوتسال پیدا شد.",
+            "%s: %s خبر معتبر پیدا شد.",
             source["name"],
             len(results)
         )
@@ -774,7 +689,7 @@ def read_html_source(source):
     except Exception as error:
         logging.warning(
             "دریافت ناموفق %s: %s",
-            source["name"],
+            source["url"],
             error
         )
 
@@ -782,7 +697,7 @@ def read_html_source(source):
 
 
 # =========================================================
-# جمع‌آوری خبرها از تمام منابع
+# جمع‌آوری خبرها
 # =========================================================
 
 def collect_all_news():
@@ -822,7 +737,7 @@ def remove_duplicates(news):
 
 
 # =========================================================
-# مرتب‌سازی بر اساس جدیدترین تاریخ
+# مرتب‌سازی
 # =========================================================
 
 def sort_by_date(news):
@@ -839,7 +754,7 @@ def sort_by_date(news):
 
 
 # =========================================================
-# انتخاب حداکثر دو خبر از هر منبع
+# انتخاب خبرها
 # =========================================================
 
 def select_news(news, history):
@@ -851,7 +766,7 @@ def select_news(news, history):
     fresh_news = sort_by_date(fresh_news)
 
     logging.info(
-        "تعداد خبرهای تازه و منتشرنشده: %s",
+        "خبرهای تازه و منتشرنشده: %s",
         len(fresh_news)
     )
 
@@ -861,23 +776,16 @@ def select_news(news, history):
     for item in fresh_news:
         source_name = item["source"]
 
-        current_count = source_counts.get(source_name, 0)
-
-        if current_count >= MAX_POSTS_PER_SOURCE:
+        if source_counts.get(source_name, 0) >= MAX_POSTS_PER_SOURCE:
             continue
 
         selected.append(item)
-        source_counts[source_name] = current_count + 1
-
-    for source_name, count in source_counts.items():
-        logging.info(
-            "%s: %s خبر برای انتشار انتخاب شد.",
-            source_name,
-            count
+        source_counts[source_name] = (
+            source_counts.get(source_name, 0) + 1
         )
 
     logging.info(
-        "مجموع خبرهای انتخاب‌شده از تمام منابع: %s",
+        "مجموع خبرهای انتخاب‌شده: %s",
         len(selected)
     )
 
@@ -885,7 +793,7 @@ def select_news(news, history):
 
 
 # =========================================================
-# ارسال پیام به تلگرام
+# ارسال تلگرام
 # =========================================================
 
 def telegram_send_message(message):
@@ -933,7 +841,7 @@ def telegram_send_photo(image_url, caption):
 
 
 # =========================================================
-# ساخت و انتشار خبر فارسی
+# انتشار خبر
 # =========================================================
 
 def publish_news(item):
@@ -977,7 +885,7 @@ def publish_news(item):
 
         except Exception as error:
             logging.warning(
-                "ارسال عکس ناموفق بود؛ ارسال متن انجام می‌شود: %s",
+                "ارسال عکس ناموفق؛ ارسال متن: %s",
                 error
             )
 
@@ -1004,7 +912,7 @@ def main():
     all_news = remove_duplicates(all_news)
 
     logging.info(
-        "مجموع خبرهای یکتای پیدا شده: %s",
+        "مجموع خبرهای یکتا: %s",
         len(all_news)
     )
 
@@ -1025,7 +933,6 @@ def main():
 
             publish_news(item)
 
-            # فقط بعد از ارسال موفق، خبر وارد تاریخچه می‌شود
             history.add(item["news_id"])
             save_history(history)
 
