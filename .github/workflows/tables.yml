@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Get repository
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           ref: main
@@ -36,8 +36,7 @@ jobs:
       - name: Run Football Golran News Bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        run: |
-          python tables_bot.py
+        run: python tables_bot.py
 
       - name: Save published news history
         run: |
