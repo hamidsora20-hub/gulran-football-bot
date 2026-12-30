@@ -4,13 +4,13 @@ name: Football Golran Tables Bot
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/20 * * * *"
+    - cron: "*/30 * * * *"
 
 permissions:
   contents: write
 
 concurrency:
-  group: football-golran-sputnik
+  group: football-golran-persiana
   cancel-in-progress: false
 
 jobs:
@@ -33,11 +33,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests beautifulsoup4
 
-      - name: Run Sputnik news bot
+      - name: Run Persiana Sports Bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        run: |
-          python tables_bot.py
+        run: python tables_bot.py
 
       - name: Save publication history
         run: |
@@ -49,7 +48,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No history changes"
           else
-            git commit -m "Update Sputnik news history"
+            git commit -m "Update Persiana Sports news history"
             git fetch origin main
             git rebase origin/main
             git push origin HEAD:main
